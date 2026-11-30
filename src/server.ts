@@ -1,4 +1,4 @@
-import Fastify from "fastify";
+import Fastify, { type FastifyRequest } from "fastify";
 import cors from "@fastify/cors";
 import cron from "node-cron";
 
@@ -10,6 +10,10 @@ import { ImportAlreadyRunningError, runOrdersImport } from "./importOrders";
 import { getImportStatus, recordImportFailure, recordImportSuccess } from "./importStatus";
 
 const MAX_REPORTED_DUPLICATES = 50;
+
+const isJobRequestAuthorized = (request: FastifyRequest) => {
+  return Boolean(env.JOB_TOKEN) && request.headers["x-job-token"] === env.JOB_TOKEN;
+};
 
 export const buildServer = () => {
   const app = Fastify({
@@ -88,8 +92,7 @@ export const buildServer = () => {
   app.get("/", async () => ({ ok: true, service: "eleven-cargo-import" }));
 
   app.post("/jobs/import-orders/run", async (request, reply) => {
-    const authHeader = request.headers["x-job-token"];
-    if (env.JOB_TOKEN && authHeader !== env.JOB_TOKEN) {
+    if (!isJobRequestAuthorized(request)) {
       return reply.code(401).send({ message: "Unauthorized" });
     }
 
@@ -106,8 +109,7 @@ export const buildServer = () => {
   });
 
   app.post("/jobs/cny-rate/run", async (request, reply) => {
-    const authHeader = request.headers["x-job-token"];
-    if (env.JOB_TOKEN && authHeader !== env.JOB_TOKEN) {
+    if (!isJobRequestAuthorized(request)) {
       return reply.code(401).send({ message: "Unauthorized" });
     }
 
@@ -141,6 +143,10 @@ export const buildServer = () => {
     }
   } else {
     app.log.warn("CRON disabled by CRON_ENABLED=false");
+  }
+
+  if (!env.JOB_TOKEN) {
+    app.log.warn("Manual jobs disabled: JOB_TOKEN is not set");
   }
 
   return app;
