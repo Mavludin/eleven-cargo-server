@@ -6,7 +6,7 @@ import { sendAlert } from "./alerts";
 import { authRoutes } from "./auth";
 import { CNY_RATE_CRON_SCHEDULE, runScheduledCnyRateUpdate, updateCnyRate } from "./cnyRate";
 import { env } from "./config";
-import { runOrdersImport } from "./importOrders";
+import { ImportAlreadyRunningError, runOrdersImport } from "./importOrders";
 import { getImportStatus, recordImportFailure, recordImportSuccess } from "./importStatus";
 
 const MAX_REPORTED_DUPLICATES = 50;
@@ -58,6 +58,11 @@ export const buildServer = () => {
 
       return stats;
     } catch (error) {
+      if (error instanceof ImportAlreadyRunningError) {
+        app.log.warn({ trigger }, error.message);
+        throw error;
+      }
+
       recordImportFailure();
       const message = error instanceof Error ? error.message : "Unknown import error";
       app.log.error({ trigger, err: error }, "Orders import failed");
@@ -88,8 +93,16 @@ export const buildServer = () => {
       return reply.code(401).send({ message: "Unauthorized" });
     }
 
-    const stats = await executeImport("manual");
-    return { ok: true, stats };
+    try {
+      const stats = await executeImport("manual");
+      return { ok: true, stats };
+    } catch (error) {
+      if (error instanceof ImportAlreadyRunningError) {
+        return reply.code(409).send({ message: error.message });
+      }
+
+      throw error;
+    }
   });
 
   app.post("/jobs/cny-rate/run", async (request, reply) => {

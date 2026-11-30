@@ -153,7 +153,27 @@ const flushBatches = async (writes: PendingWrite[]) => {
   }
 };
 
-export const runOrdersImport = async (
+export class ImportAlreadyRunningError extends Error {
+  constructor() {
+    super("Импорт заказов уже выполняется");
+  }
+}
+
+let isImportRunning = false;
+
+export const runOrdersImport = async (trigger: "cron" | "manual"): Promise<ImportStats> => {
+  if (isImportRunning) throw new ImportAlreadyRunningError();
+
+  isImportRunning = true;
+
+  try {
+    return await importOrders(trigger);
+  } finally {
+    isImportRunning = false;
+  }
+};
+
+const importOrders = async (
   trigger: "cron" | "manual",
 ): Promise<ImportStats> => {
   const sheetRows = await fetchSheetRows();
