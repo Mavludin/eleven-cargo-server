@@ -8,6 +8,7 @@ type TokenRef = {
   userId: string;
   deviceId: string;
   token: string;
+  updatedAt: string;
 };
 
 const PUSH_PAYLOAD_SCREEN_SHIPMENTS = "shipments";
@@ -106,6 +107,7 @@ const collectTokenRefs = (
 ) => {
   const usersById = new Map(users.map((user) => [user.id, user]));
   const refs: TokenRef[] = [];
+  const staleRefs: TokenRef[] = [];
 
   for (const recipientId of recipientIds) {
     const user = usersById.get(recipientId);
@@ -113,13 +115,49 @@ const collectTokenRefs = (
 
     for (const [deviceId, entry] of Object.entries(user.pushTokens)) {
       if (!entry?.token) continue;
-      if (getTokenUpdatedAt(entry) < (latestUpdatedAtByToken.get(entry.token) ?? "")) continue;
 
-      refs.push({ userId: recipientId, deviceId, token: entry.token });
+      const ref = { userId: recipientId, deviceId, token: entry.token, updatedAt: getTokenUpdatedAt(entry) };
+      const isStale = ref.updatedAt < (latestUpdatedAtByToken.get(entry.token) ?? "");
+
+      (isStale ? staleRefs : refs).push(ref);
     }
   }
 
-  return refs;
+  return { refs, staleRefs };
+};
+
+const isUnchangedTokenEntry = (value: unknown, ref: TokenRef) => {
+  if (typeof value !== "object" || value === null) return false;
+
+  const updatedAt = "updatedAt" in value && typeof value.updatedAt === "string" ? value.updatedAt : "";
+
+  return "token" in value && value.token === ref.token && updatedAt === ref.updatedAt;
+};
+
+const removeStaleTokens = async (refs: TokenRef[]) => {
+  const results = await Promise.allSettled(
+    refs.map((ref) => {
+      const userRef = db.collection("users").doc(ref.userId);
+      const field = `pushTokens.${ref.deviceId}`;
+
+      return db.runTransaction(async (transaction) => {
+        const user = await transaction.get(userRef);
+        if (!isUnchangedTokenEntry(user.get(field), ref)) return;
+
+        transaction.update(userRef, { [field]: FieldValue.delete() });
+      });
+    }),
+  );
+
+  results.forEach((result, index) => {
+    if (result.status === "fulfilled") return;
+
+    console.error("Stale push token removal failed:", {
+      userId: refs[index]?.userId,
+      deviceId: refs[index]?.deviceId,
+      error: result.reason,
+    });
+  });
 };
 
 const removeInvalidTokens = async (refs: TokenRef[], responses: SendResponse[]) => {
@@ -181,7 +219,13 @@ export const sendNewOrdersPushNotifications = async (
   let recipientsWithTokens = 0;
 
   for (const [recipientId, codes] of targets) {
-    const tokenRefs = collectTokenRefs(users, [recipientId], latestUpdatedAtByToken);
+    const { refs: tokenRefs, staleRefs } = collectTokenRefs(users, [recipientId], latestUpdatedAtByToken);
+
+    if (staleRefs.length > 0) {
+      console.log("Stale push tokens:", { recipientId, deviceIds: staleRefs.map((ref) => ref.deviceId) });
+      await removeStaleTokens(staleRefs);
+    }
+
     if (tokenRefs.length === 0) continue;
 
     recipientsWithTokens += 1;
