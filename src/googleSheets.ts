@@ -2,12 +2,15 @@ import { google } from "googleapis";
 
 import { env } from "./config";
 
+const SHEETS_REQUEST_TIMEOUT_MS = 60_000;
+
 const auth = new google.auth.GoogleAuth({
   credentials: {
     client_email: env.FIREBASE_CLIENT_EMAIL,
     private_key: env.FIREBASE_PRIVATE_KEY,
   },
   scopes: ["https://www.googleapis.com/auth/spreadsheets.readonly"],
+  clientOptions: { transporterOptions: { timeout: SHEETS_REQUEST_TIMEOUT_MS } },
 });
 
 const sheets = google.sheets({ version: "v4", auth });
