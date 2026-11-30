@@ -44,6 +44,7 @@ export const buildServer = () => {
             `Создано: ${stats.created}`,
             `Обновлено: ${stats.updated}`,
             `Пропущено (нет клиента): ${stats.skippedMissingUsers}`,
+            `Пропущено (нет номера накладной): ${stats.skippedMissingOrderCodes}`,
             `Пуши: ${stats.pushNotificationsSent} (${stats.pushRecipients} получателей)`,
             duplicateCount > 0 &&
               `Номера накладных повторяются в таблице (${duplicateCount}), выгружен груз с более поздней датой прибытия:${stats.duplicateOrderCodes

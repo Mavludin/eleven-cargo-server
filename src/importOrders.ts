@@ -189,6 +189,7 @@ export const runOrdersImport = async (
     created: 0,
     updated: 0,
     skippedMissingUsers: 0,
+    skippedMissingOrderCodes: 0,
     skippedEmptyRows: Math.max(0, sheetRows.length - importItems.length - 1),
     pushRecipients: 0,
     pushNotificationsSent: 0,
@@ -199,6 +200,12 @@ export const runOrdersImport = async (
   const newOrdersByOwner = new Map<string, string[]>();
 
   for (const item of uniqueItems) {
+    const orderCode = item["Номер накладной"]?.trim();
+    if (!orderCode) {
+      stats.skippedMissingOrderCodes += 1;
+      continue;
+    }
+
     const user = usersMap[item["КОД"]];
     if (!user) {
       stats.skippedMissingUsers += 1;
@@ -211,7 +218,6 @@ export const runOrdersImport = async (
       parsedOrder.packingList = packingList;
     }
 
-    const orderCode = item["Номер накладной"].trim();
     const existingOrder = ordersMap[orderCode];
 
     if (!existingOrder) {
