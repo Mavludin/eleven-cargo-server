@@ -31,7 +31,7 @@ npm run start
 - `GET /status` - состояние импорта для внешнего монитора: 200 или 503 с `problem` (`import_failed`, `import_stale`)
 - `POST /admin/errors` - отчёт об ошибке из админки (Bearer ID-токен админа) → лог и Telegram
 - `POST /jobs/import-orders/run` - ручной запуск импорта  
-  Если задан `JOB_TOKEN`, передавай header `x-job-token`.
+  Нужен header `x-job-token` со значением `JOB_TOKEN`. Без `JOB_TOKEN` ручные запуски отключены.
 - `POST /jobs/cny-rate/run` - ручное обновление курса юаня (тот же `x-job-token`)
 
 ## CNY rate
