@@ -2,7 +2,7 @@ import { FieldValue } from "firebase-admin/firestore";
 import type { SendResponse } from "firebase-admin/messaging";
 
 import { db, messaging } from "./firebase";
-import type { UserItem } from "./types";
+import type { PushTokenEntry, UserItem } from "./types";
 
 type TokenRef = {
   userId: string;
@@ -80,7 +80,30 @@ const buildShipmentsPushData = (newOrdersCount: number) => {
   };
 };
 
-const collectTokenRefs = (users: UserItem[], recipientIds: Iterable<string>) => {
+const getTokenUpdatedAt = (entry: PushTokenEntry) => {
+  return typeof entry.updatedAt === "string" ? entry.updatedAt : "";
+};
+
+const getLatestUpdatedAtByToken = (users: UserItem[]) => {
+  const latest = new Map<string, string>();
+
+  for (const user of users) {
+    for (const entry of Object.values(user.pushTokens ?? {})) {
+      if (!entry?.token) continue;
+
+      const updatedAt = getTokenUpdatedAt(entry);
+      if (updatedAt > (latest.get(entry.token) ?? "")) latest.set(entry.token, updatedAt);
+    }
+  }
+
+  return latest;
+};
+
+const collectTokenRefs = (
+  users: UserItem[],
+  recipientIds: Iterable<string>,
+  latestUpdatedAtByToken: Map<string, string>,
+) => {
   const usersById = new Map(users.map((user) => [user.id, user]));
   const refs: TokenRef[] = [];
 
@@ -90,6 +113,8 @@ const collectTokenRefs = (users: UserItem[], recipientIds: Iterable<string>) => 
 
     for (const [deviceId, entry] of Object.entries(user.pushTokens)) {
       if (!entry?.token) continue;
+      if (getTokenUpdatedAt(entry) < (latestUpdatedAtByToken.get(entry.token) ?? "")) continue;
+
       refs.push({ userId: recipientId, deviceId, token: entry.token });
     }
   }
@@ -151,11 +176,12 @@ export const sendNewOrdersPushNotifications = async (
     return { recipients: 0, sent: 0 };
   }
 
+  const latestUpdatedAtByToken = getLatestUpdatedAtByToken(users);
   let sent = 0;
   let recipientsWithTokens = 0;
 
   for (const [recipientId, codes] of targets) {
-    const tokenRefs = collectTokenRefs(users, [recipientId]);
+    const tokenRefs = collectTokenRefs(users, [recipientId], latestUpdatedAtByToken);
     if (tokenRefs.length === 0) continue;
 
     recipientsWithTokens += 1;
