@@ -4,7 +4,6 @@ import type { FastifyBaseLogger, FastifyInstance, FastifyRequest } from "fastify
 import { z } from "zod";
 
 import { sendAlert } from "./alerts";
-import { env } from "./config";
 import {
   getPasswordHash,
   isPasswordMatchingHash,
@@ -14,6 +13,8 @@ import {
   toPlaintextPassword,
 } from "./credentials";
 import { db } from "./firebase";
+
+export const ADMIN_CLAIM = "admin";
 
 const CODE_ATTEMPTS_LIMIT = 10;
 const ATTEMPTS_WINDOW_MS = 15 * 60 * 1000;
@@ -118,10 +119,10 @@ const getAdminToken = async (request: FastifyRequest) => {
   if (!header?.startsWith("Bearer ")) return undefined;
 
   try {
-    const token = await admin.auth().verifyIdToken(header.slice("Bearer ".length));
-    if (env.ADMIN_UIDS.includes(token.uid)) return token;
+    const token = await admin.auth().verifyIdToken(header.slice("Bearer ".length), true);
+    if (token[ADMIN_CLAIM] === true) return token;
 
-    request.log.warn({ uid: token.uid }, "Token uid is not in ADMIN_UIDS");
+    request.log.warn({ uid: token.uid }, "Token has no admin claim");
   } catch (error) {
     request.log.warn({ err: error }, "Admin token verification failed");
   }
