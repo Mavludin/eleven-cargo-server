@@ -34,6 +34,19 @@ npm run start
   Нужен header `x-job-token` со значением `JOB_TOKEN`. Без `JOB_TOKEN` ручные запуски отключены.
 - `POST /jobs/cny-rate/run` - ручное обновление курса юаня (тот же `x-job-token`)
 
+## Admins
+
+Админ - аккаунт Firebase Auth с входом по email и паролю и custom claim `admin: true`. Сервер пускает на `/admin/*` только с этим claim и отклоняет отозванные токены.
+
+Аккаунт создаётся в консоли Firebase (Authentication → Add user), claim выдаётся и снимается скриптом:
+
+```bash
+npx tsx scripts/admin-claim.ts --env=.env --email=<email> --admin=true --confirm-project=<id>
+npx tsx scripts/admin-claim.ts --env=.env --email=<email> --admin=false --confirm-project=<id>
+```
+
+Без `--confirm-project` скрипт только показывает, что изменится. Claim попадает в админку в течение часа или после повторного входа. При снятии сессии аккаунта сразу завершаются.
+
 ## CNY rate
 
 - Раз в час с 9 до 21 (`CRON_TZ`) сервер читает публичную ленту канала по `CNY_RATE_SOURCE_URL` и берёт самый свежий пост с датой и курсом «от 1 000 ¥». В prod это Cloudflare Worker, который проксирует `https://t.me/s/elvnpay`: `t.me` с хостинга недоступен.
@@ -59,7 +72,7 @@ npm run start
    - **Start Command**: `npm run start`
 2. Сервер слушает `PORT` (по умолчанию `4000`) на `0.0.0.0` - порт в настройках приложения Timeweb должен совпадать.
 3. Переменные окружения задаются в панели Timeweb, список - в `.env.example`:
-   - Firebase credentials и `ADMIN_UIDS`
+   - Firebase credentials
    - Google Sheet settings
    - Telegram alert settings; `ALERT_TELEGRAM_API_URL` - адрес relay, если `api.telegram.org` с хостинга недоступен
    - `CORS_ORIGIN` с доменом админки (без завершающего `/`)
