@@ -20,7 +20,7 @@ export const buildServer = () => {
     logger: {
       level: env.LOG_LEVEL,
     },
-    trustProxy: true,
+    trustProxy: env.TRUST_PROXY,
   });
 
   app.register(cors, {

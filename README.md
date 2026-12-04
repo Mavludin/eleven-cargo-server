@@ -63,6 +63,7 @@ npm run start
    - Google Sheet settings
    - Telegram alert settings; `ALERT_TELEGRAM_API_URL` - адрес relay, если `api.telegram.org` с хостинга недоступен
    - `CORS_ORIGIN` с доменом админки (без завершающего `/`)
+   - `TRUST_PROXY` - адреса прокси платформы, которым доверяется `X-Forwarded-For` (по умолчанию частные сети). IP клиента - первый недоверенный адрес справа, по нему считается лимит входа. Проверка после деплоя: в логе `incoming request` поле `remoteAddress` - публичный IP клиента, а не внутренний адрес прокси; иначе добавить адрес прокси в `TRUST_PROXY`
 4. Для прода включи cron:
    - `CRON_ENABLED=true`
 5. Для ручного запуска импорта (`POST /jobs/import-orders/run`) задай `JOB_TOKEN`.
