@@ -41,7 +41,8 @@ beforeEach(async () => {
       db.doc("users/alice").set({ id: "alice", code: "A1", linkedUsersIds: ["bob"], pushTokens: { d1: pushToken("t1") } }),
       db.doc("users/bob").set({ id: "bob", code: "B1", linkedUsersIds: [] }),
       db.doc("users/carol").set({ id: "carol", code: "C1" }),
-      db.doc("orders/alice-order").set({ userId: "alice", code: "1", hiddenInvoice: { orderIncome: 1 } }),
+      db.doc("orders/alice-order").set({ userId: "alice", code: "1" }),
+      db.doc("orderInternals/alice-order").set({ density: 100, carrierRate: 3, carrierCost: 30, profit: 20 }),
       db.doc("orders/bob-order").set({ userId: "bob", code: "2" }),
       db.doc("orders/carol-order").set({ userId: "carol", code: "3" }),
       db.doc("config/app").set({ minVersion: "2.1.0" }),
@@ -71,6 +72,7 @@ describe("guest: signed out, or app 2.0.5 without Firebase Auth", () => {
     await assertFails(guest().collection("orders").get());
     await assertFails(ordersQuery(guest(), ["alice"]));
     await assertFails(guest().doc("orders/alice-order").get());
+    await assertFails(guest().doc("orderInternals/alice-order").get());
   });
 
   test("cannot change push tokens", async () => {
@@ -102,6 +104,12 @@ describe("client", () => {
     await assertFails(ordersQuery(client("bob"), ["bob", "alice"]));
     await assertFails(client("alice").doc("orders/carol-order").get());
     await assertFails(client("alice").collection("orders").get());
+  });
+
+  test("cannot read or write internals of own orders", async () => {
+    await assertFails(client("alice").doc("orderInternals/alice-order").get());
+    await assertFails(client("alice").collection("orderInternals").get());
+    await assertFails(client("alice").doc("orderInternals/alice-order").set({ profit: 0 }));
   });
 
   test("reads config, but not screens or credentials", async () => {
@@ -140,19 +148,23 @@ describe("admin", () => {
     await assertSucceeds(admin().collection("users").get());
     await assertSucceeds(admin().collection("orders").get());
     await assertSucceeds(admin().collection("screens").get());
+    await assertSucceeds(admin().doc("orderInternals/alice-order").get());
     await assertSucceeds(admin().collection("users").where("code", "==", "A1").limit(2).get());
     await assertSucceeds(admin().doc("users/missing").get());
   });
 
-  test("creates, updates and deletes users, orders and screens", async () => {
+  test("creates, updates and deletes users, orders, order internals and screens", async () => {
     const db = admin();
     await assertSucceeds(db.doc("users/new").set({ id: "new", code: "N1", createdate: new Date().toISOString() }));
     await assertSucceeds(db.doc("users/new").update({ firstname: "Name", linkedUsersIds: ["alice"] }));
     await assertSucceeds(db.doc("users/new").delete());
-    await assertSucceeds(db.doc("orders/new-order").set({ userId: "bob", hiddenInvoice: { orderIncome: 1 } }));
+    await assertSucceeds(db.doc("orders/new-order").set({ userId: "bob", code: "4" }));
+    await assertSucceeds(db.doc("orderInternals/new-order").set({ carrierRate: 3, profit: 1 }));
     await assertSucceeds(db.doc("orders/alice-order").update({ packingList: deleteValue(), paymentDate: null }));
+    await assertSucceeds(db.doc("orderInternals/alice-order").set({ profit: 25 }, { merge: true }));
     const batch = db.batch();
     batch.delete(db.doc("orders/new-order"));
+    batch.delete(db.doc("orderInternals/new-order"));
     await assertSucceeds(batch.commit());
     await assertSucceeds(db.doc("screens/new").set({ title: "New", content: "" }));
   });

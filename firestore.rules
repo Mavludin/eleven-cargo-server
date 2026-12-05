@@ -28,6 +28,10 @@ service cloud.firestore {
         && (resource.data.userId == request.auth.uid || resource.data.userId in linkedUsersIds());
     }
 
+    match /orderInternals/{orderId} {
+      allow read, write: if isAdmin();
+    }
+
     match /screens/{screenId} {
       allow read, write: if isAdmin();
     }
