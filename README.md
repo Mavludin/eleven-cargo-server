@@ -47,6 +47,27 @@ npx tsx scripts/admin-claim.ts --env=.env --email=<email> --admin=false --confir
 
 Без `--confirm-project` скрипт только показывает, что изменится. Claim попадает в админку в течение часа или после повторного входа. При снятии сессии аккаунта сразу завершаются.
 
+## Firestore rules
+
+Правила - `firestore.rules`, тесты - `tests/firestore.rules.test.ts` в эмуляторе Firestore (нужна Java 17+; `firebase-tools@14`, потому что 15 требует Java 21):
+
+```bash
+npm run test:rules
+```
+
+- Клиент читает свой профиль, свои заказы и заказы из `linkedUsersIds`, меняет только свои `pushTokens`.
+- Админ (claim `admin`) читает и пишет `users`, `orders`, `screens`.
+- `config` читается без входа (проверка версии приложения до логина), пишет его только сервер. `credentials` закрыт для всех.
+- Сервер работает через Admin SDK и правилами не ограничен.
+
+Выкатка - сначала dev, проверить приложение и админку, затем prod. Командой (нужен `firebase login` с доступом к проекту) или вставкой файла в консоли Firebase (Firestore → Rules → Publish):
+
+```bash
+npx firebase-tools@14 deploy --only firestore:rules --project <id>
+```
+
+Откат - предыдущая версия в истории правил в консоли Firebase.
+
 ## CNY rate
 
 - Раз в час с 9 до 21 (`CRON_TZ`) сервер читает публичную ленту канала по `CNY_RATE_SOURCE_URL` и берёт самый свежий пост с датой и курсом «от 1 000 ¥». В prod это Cloudflare Worker, который проксирует `https://t.me/s/elvnpay`: `t.me` с хостинга недоступен.
