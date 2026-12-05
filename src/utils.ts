@@ -4,6 +4,7 @@ import {
   REQUIRED_ORDER_ITEM_KEYS,
 
   type ImportOrderItem,
+  type OrderInternals,
   type OrderItem,
 } from "./types";
 
@@ -91,7 +92,6 @@ export const generateOrderItem = (order: ImportOrderItem): Partial<OrderItem> =>
       title: order.Наименование,
       weight: parseNumericField(order.Вес),
       volume: parseNumericOrZero(order.Куб),
-      price: parseNumericField(order.Цена),
       goods: parseNumericField(order.Страховка),
       percent: 1,
       insurance: parseNumericOrZero(order["Сумма \nстраховки"]),
@@ -101,11 +101,15 @@ export const generateOrderItem = (order: ImportOrderItem): Partial<OrderItem> =>
       elevenRate: parseNumericOrZero(order["Наш тариф"]),
       finalPrice: parseNumericOrZero(order["Сумма/$"]),
     },
-    hiddenInvoice: {
-      density: parseNumericOrZero(order.Плотность),
-      transAmount: parseNumericOrZero(order["Сумма/"]),
-      orderIncome: parseNumericOrZero(order["Прибыль с заказа"]),
-    },
+  };
+};
+
+export const generateOrderInternals = (order: ImportOrderItem): OrderInternals => {
+  return {
+    density: parseNumericOrZero(order.Плотность),
+    carrierRate: parseNumericField(order.Цена),
+    carrierCost: parseNumericOrZero(order["Сумма/"]),
+    profit: parseNumericOrZero(order["Прибыль с заказа"]),
   };
 };
 

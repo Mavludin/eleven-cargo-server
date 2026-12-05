@@ -54,7 +54,6 @@ export type OrderItem = {
     title: string;
     weight?: number;
     volume?: number;
-    price?: number;
     percent?: number;
     goods?: number;
     insurance?: number;
@@ -64,11 +63,13 @@ export type OrderItem = {
     elevenRate?: number;
     finalPrice?: number;
   };
-  hiddenInvoice: {
-    density?: number;
-    transAmount?: number;
-    orderIncome?: number;
-  };
+};
+
+export type OrderInternals = {
+  density?: number;
+  carrierRate?: number;
+  carrierCost?: number;
+  profit?: number;
 };
 
 export type ImportStats = {
