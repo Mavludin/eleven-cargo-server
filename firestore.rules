@@ -1,0 +1,39 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && request.auth.token.admin == true;
+    }
+
+    function linkedUsersIds() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('linkedUsersIds', []);
+    }
+
+    match /users/{userId} {
+      allow read, write: if isAdmin();
+      allow get: if isSignedIn() && request.auth.uid == userId;
+      allow list: if isSignedIn() && resource.data.id == request.auth.uid;
+      allow update: if isSignedIn()
+        && request.auth.uid == userId
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['pushTokens']);
+    }
+
+    match /orders/{orderId} {
+      allow read, write: if isAdmin();
+      allow read: if isSignedIn()
+        && (resource.data.userId == request.auth.uid || resource.data.userId in linkedUsersIds());
+    }
+
+    match /screens/{screenId} {
+      allow read, write: if isAdmin();
+    }
+
+    match /config/{docId} {
+      allow read: if true;
+    }
+  }
+}
