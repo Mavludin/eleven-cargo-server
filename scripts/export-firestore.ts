@@ -3,7 +3,7 @@ import path from "node:path";
 
 import { connect, getArg, resolveOutsideWorkspace } from "./lib";
 
-const COLLECTIONS = ["orders", "users", "credentials", "screens", "config"];
+const COLLECTIONS = ["orders", "orderInternals", "users", "credentials", "screens", "config"];
 
 const OMITTED_FIELDS: Record<string, string[]> = {
   users: ["password"],

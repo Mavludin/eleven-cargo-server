@@ -99,15 +99,19 @@ const main = async () => {
     resolveOutsideWorkspace(args.out),
     `${projectId}-empty-code-orders-${new Date().toISOString().replace(/[:.]/g, "-")}.json`,
   );
+  const internalsRef = (orderId: string) => db.collection("orderInternals").doc(orderId);
+  const internals = targets.length > 0 ? await db.getAll(...targets.map(({ order }) => internalsRef(order.id))) : [];
+
   fs.mkdirSync(path.dirname(backupPath), { recursive: true });
   fs.writeFileSync(
     backupPath,
     JSON.stringify(
-      targets.map(({ order }) => ({
+      targets.map(({ order }, index) => ({
         id: order.id,
         createTime: order.createTime.toDate().toISOString(),
         updateTime: order.updateTime.toDate().toISOString(),
         data: order.data(),
+        internals: internals[index]?.data() ?? null,
       })),
       null,
       2,
@@ -115,11 +119,14 @@ const main = async () => {
   );
   console.log(`Backup: ${backupPath}`);
 
-  for (let i = 0; i < targets.length; i += FIRESTORE_BATCH_LIMIT) {
+  const ordersPerBatch = FIRESTORE_BATCH_LIMIT / 2;
+
+  for (let i = 0; i < targets.length; i += ordersPerBatch) {
     const batch = db.batch();
 
-    for (const { order } of targets.slice(i, i + FIRESTORE_BATCH_LIMIT)) {
+    for (const { order } of targets.slice(i, i + ordersPerBatch)) {
       batch.delete(order.ref, { lastUpdateTime: order.updateTime });
+      batch.delete(internalsRef(order.id));
     }
 
     try {

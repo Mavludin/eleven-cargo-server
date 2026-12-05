@@ -1,9 +1,10 @@
-import { FieldValue } from "firebase-admin/firestore";
+import { FieldValue, type DocumentReference } from "firebase-admin/firestore";
 
 import { db } from "./firebase";
 import { fetchSheetRows } from "./googleSheets";
 import {
   getMissingRequiredColumns,
+  generateOrderInternals,
   generateOrderItem,
   isImportTableValid,
   parseDate,
@@ -50,6 +51,22 @@ const getOrdersMapByCodes = async (codes: string[]) => {
     for (const doc of snapshot.docs) {
       const order = { id: doc.id, ...doc.data() } as OrderItem;
       result[order.code] = order;
+    }
+  }
+
+  return result;
+};
+
+const orderInternalsRef = (orderId: string) => db.collection("orderInternals").doc(orderId);
+
+const getOrderInternalsByIds = async (orderIds: string[]) => {
+  const result: Record<string, Record<string, unknown> | undefined> = {};
+
+  for (const chunk of chunkArray(orderIds, FIRESTORE_BATCH_LIMIT)) {
+    const snapshots = await db.getAll(...chunk.map(orderInternalsRef));
+
+    for (const snapshot of snapshots) {
+      result[snapshot.id] = snapshot.data();
     }
   }
 
@@ -120,37 +137,30 @@ const keepNewestRowPerOrderCode = (items: ImportOrderItem[]) => {
   return { uniqueItems, duplicateCodes: Array.from(duplicateCodes) };
 };
 
-type PendingCreate = {
-  type: "create";
-  code: string;
+type PendingWrite = {
+  ref: DocumentReference;
   data: Record<string, unknown>;
+  merge: boolean;
 };
 
-type PendingUpdate = {
-  type: "update";
-  id: string;
-  data: Record<string, unknown>;
-};
+const flushBatches = async (writesByOrder: PendingWrite[][]) => {
+  let batch = db.batch();
+  let batchSize = 0;
 
-type PendingWrite = PendingCreate | PendingUpdate;
-
-const flushBatches = async (writes: PendingWrite[]) => {
-  for (let i = 0; i < writes.length; i += FIRESTORE_BATCH_LIMIT) {
-    const chunk = writes.slice(i, i + FIRESTORE_BATCH_LIMIT);
-    const batch = db.batch();
-
-    for (const write of chunk) {
-      if (write.type === "create") {
-        const ref = db.collection("orders").doc();
-        batch.set(ref, write.data);
-      } else {
-        const ref = db.collection("orders").doc(write.id);
-        batch.set(ref, write.data, { merge: true });
-      }
+  for (const writes of writesByOrder) {
+    if (batchSize + writes.length > FIRESTORE_BATCH_LIMIT) {
+      await batch.commit();
+      batch = db.batch();
+      batchSize = 0;
     }
 
-    await batch.commit();
+    for (const write of writes) {
+      batch.set(write.ref, write.data, { merge: write.merge });
+    }
+    batchSize += writes.length;
   }
+
+  if (batchSize > 0) await batch.commit();
 };
 
 export class ImportAlreadyRunningError extends Error {
@@ -202,6 +212,9 @@ const importOrders = async (
     .filter((code): code is string => Boolean(code));
 
   const ordersMap = await getOrdersMapByCodes(orderCodes);
+  const internalsMap = await getOrderInternalsByIds(
+    Object.values(ordersMap).flatMap((order) => (order ? [order.id] : [])),
+  );
 
   const stats: ImportStats = {
     totalRows: sheetRows.length,
@@ -216,7 +229,7 @@ const importOrders = async (
     duplicateOrderCodes: duplicateCodes,
   };
 
-  const pendingWrites: PendingWrite[] = [];
+  const pendingWrites: PendingWrite[][] = [];
   const newOrdersByOwner = new Map<string, string[]>();
 
   for (const item of uniqueItems) {
@@ -233,6 +246,7 @@ const importOrders = async (
     }
 
     const parsedOrder = parseObject(generateOrderItem(item)) as Partial<OrderItem>;
+    const internals = parseObject(generateOrderInternals(item));
     const packingList = item["Упаковочный"];
     if (packingList?.trim()) {
       parsedOrder.packingList = packingList;
@@ -248,7 +262,11 @@ const importOrders = async (
         createdate: new Date().toISOString(),
       };
 
-      pendingWrites.push({ type: "create", code: orderCode, data });
+      const orderRef = db.collection("orders").doc();
+      pendingWrites.push([
+        { ref: orderRef, data, merge: false },
+        { ref: orderInternalsRef(orderRef.id), data: internals, merge: false },
+      ]);
       stats.created += 1;
 
       const ownerCodes = newOrdersByOwner.get(user.id) ?? [];
@@ -261,12 +279,20 @@ const importOrders = async (
     const isStoredPackingListStale = packingList !== undefined || existingOrder.userId !== user.id;
     const shouldDeletePackingList =
       isStoredPackingListStale && patch.packingList === undefined && Object.hasOwn(existingOrder, "packingList");
-    if (!shouldDeletePackingList && isPatchApplied(patch, existingOrder)) {
-      continue;
+    const writes: PendingWrite[] = [];
+
+    if (shouldDeletePackingList || !isPatchApplied(patch, existingOrder)) {
+      const data = shouldDeletePackingList ? { ...patch, packingList: FieldValue.delete() } : patch;
+      writes.push({ ref: db.collection("orders").doc(existingOrder.id), data, merge: true });
     }
 
-    const data = shouldDeletePackingList ? { ...patch, packingList: FieldValue.delete() } : patch;
-    pendingWrites.push({ type: "update", id: existingOrder.id, data });
+    if (!isPatchApplied(internals, internalsMap[existingOrder.id] ?? {})) {
+      writes.push({ ref: orderInternalsRef(existingOrder.id), data: internals, merge: true });
+    }
+
+    if (writes.length === 0) continue;
+
+    pendingWrites.push(writes);
     stats.updated += 1;
   }
 
