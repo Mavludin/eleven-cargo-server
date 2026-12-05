@@ -6,7 +6,7 @@ import { connect, getArg, resolveOutsideWorkspace } from "./lib";
 const COLLECTIONS = ["orders", "orderInternals", "users", "credentials", "screens", "config"];
 
 const OMITTED_FIELDS: Record<string, string[]> = {
-  users: ["password"],
+  users: ["password", "pasword"],
 };
 
 const omitFields = (data: Record<string, unknown>, fields: string[] = []) => {
