@@ -169,6 +169,28 @@ describe("admin", () => {
     await assertSucceeds(db.doc("screens/new").set({ title: "New", content: "" }));
   });
 
+  test("cannot write order internals into orders", async () => {
+    const db = admin();
+    await assertFails(db.doc("orders/new-order").set({ userId: "bob", code: "4", hiddenInvoice: { orderIncome: 1 } }));
+    await assertFails(db.doc("orders/new-order").set({ userId: "bob", code: "4", invoice: { price: 3, amount: 10 } }));
+    await assertFails(db.doc("orders/alice-order").update({ hiddenInvoice: null }));
+    await assertFails(db.doc("orders/alice-order").update({ "invoice.price": 3 }));
+    await assertSucceeds(db.doc("orders/alice-order").update({ invoice: { amount: 10 }, hiddenInvoice: deleteValue() }));
+  });
+
+  test("updates an order with old internals only by removing them, deletes it as is", async () => {
+    const legacyOrder = { userId: "alice", code: "5", invoice: { price: 3, amount: 10 }, hiddenInvoice: { density: 100 } };
+    await env.withSecurityRulesDisabled(async (context) => {
+      await context.firestore().doc("orders/legacy-1").set(legacyOrder);
+      await context.firestore().doc("orders/legacy-2").set(legacyOrder);
+    });
+
+    const db = admin();
+    await assertFails(db.doc("orders/legacy-1").update({ code: "6" }));
+    await assertSucceeds(db.doc("orders/legacy-1").update({ code: "6", invoice: { amount: 10 }, hiddenInvoice: deleteValue() }));
+    await assertSucceeds(db.doc("orders/legacy-2").delete());
+  });
+
   test("cannot read credentials or write config", async () => {
     await assertFails(admin().doc("credentials/alice").get());
     await assertFails(admin().doc("config/app").set({ minVersion: "0" }));

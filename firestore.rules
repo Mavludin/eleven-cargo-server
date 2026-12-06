@@ -22,8 +22,14 @@ service cloud.firestore {
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['pushTokens']);
     }
 
+    function hasLegacyInternals(order) {
+      let invoice = order.get('invoice', null);
+      return 'hiddenInvoice' in order || (invoice is map && 'price' in invoice);
+    }
+
     match /orders/{orderId} {
-      allow read, write: if isAdmin();
+      allow read, delete: if isAdmin();
+      allow create, update: if isAdmin() && !hasLegacyInternals(request.resource.data);
       allow read: if isSignedIn()
         && (resource.data.userId == request.auth.uid || resource.data.userId in linkedUsersIds());
     }
