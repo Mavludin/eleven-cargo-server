@@ -173,6 +173,8 @@ describe("admin", () => {
     const db = admin();
     await assertFails(db.doc("orders/new-order").set({ userId: "bob", code: "4", hiddenInvoice: { orderIncome: 1 } }));
     await assertFails(db.doc("orders/new-order").set({ userId: "bob", code: "4", invoice: { price: 3, amount: 10 } }));
+    await assertFails(db.doc("orders/new-order").set({ userId: "bob", code: "4", internals: { profit: 1 } }));
+    await assertFails(db.doc("orders/alice-order").update({ "internals.carrierRate": 3 }));
     await assertFails(db.doc("orders/alice-order").update({ hiddenInvoice: null }));
     await assertFails(db.doc("orders/alice-order").update({ "invoice.price": 3 }));
     await assertSucceeds(db.doc("orders/alice-order").update({ invoice: { amount: 10 }, hiddenInvoice: deleteValue() }));
