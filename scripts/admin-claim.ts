@@ -27,7 +27,7 @@ const main = async () => {
 
   await auth.setCustomUserClaims(user.uid, shouldBeAdmin ? { [ADMIN_CLAIM]: true } : null);
   if (!shouldBeAdmin) await auth.revokeRefreshTokens(user.uid);
-  console.log(shouldBeAdmin ? "Done. The claim reaches the admin panel within an hour or after signing in again" : "Done. The account's sessions were ended");
+  console.log(shouldBeAdmin ? "Done. The claim reaches the admin panel within an hour or after signing in again" : "Done. The server rejects the account now; Firestore keeps admin access until its current token expires (up to an hour)");
 };
 
 main().catch((error) => {
