@@ -98,7 +98,7 @@ npx firebase-tools@14 deploy --only firestore:rules --project <id>
    - Google Sheet settings
    - Telegram alert settings; `ALERT_TELEGRAM_API_URL` - адрес relay, если `api.telegram.org` с хостинга недоступен
    - `CORS_ORIGIN` с доменом админки (без завершающего `/`)
-   - `TRUST_PROXY` - адреса прокси платформы, которым доверяется `X-Forwarded-For` (по умолчанию частные сети). IP клиента - первый недоверенный адрес справа, по нему считается лимит входа. Проверка после деплоя: в логе `incoming request` поле `remoteAddress` - публичный IP клиента, а не внутренний адрес прокси; иначе добавить адрес прокси в `TRUST_PROXY`
+   - `TRUST_PROXY` - адреса прокси платформы, которым доверяется `X-Forwarded-For` (по умолчанию частные сети). IP клиента - первый недоверенный адрес справа, по нему считается лимит входа. Проверка после смены хостинга или прокси - по счётчику лимита, а не по логам (Timeweb показывает только текст сообщения, без полей вроде `remoteAddress`): `curl -si -X POST -H 'content-type: application/json' -d '{}' https://<your-backend-domain>/auth/login` из двух разных сетей (например, с VPN и без) - у каждой свой счётчик `x-ratelimit-remaining`, а с заголовком `X-Forwarded-For: 203.0.113.7` счётчик продолжается, а не начинается заново. Если у разных сетей счётчик общий - сервер видит адрес прокси, его нужно добавить в `TRUST_PROXY`
 4. Для прода включи cron:
    - `CRON_ENABLED=true`
 5. Для ручного запуска импорта (`POST /jobs/import-orders/run`) задай `JOB_TOKEN`.
