@@ -1,17 +1,10 @@
 import rateLimit from "@fastify/rate-limit";
 import admin from "firebase-admin";
-import type { FastifyBaseLogger, FastifyInstance, FastifyRequest } from "fastify";
+import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
 
 import { sendAlert } from "./alerts";
-import {
-  getPasswordHash,
-  isPasswordMatchingHash,
-  isSameSecret,
-  setUserPassword,
-  syncPasswordHash,
-  toPlaintextPassword,
-} from "./credentials";
+import { getPasswordHash, isPasswordMatchingHash, setUserPassword } from "./credentials";
 import { db } from "./firebase";
 
 export const ADMIN_CLAIM = "admin";
@@ -90,28 +83,8 @@ const registerFailedAttempt = (code: string) => {
   failedAttemptsByCode.set(code, { count: 1, resetAt: Date.now() + ATTEMPTS_WINDOW_MS });
 };
 
-const verifyPassword = async (
-  log: FastifyBaseLogger,
-  userId: string,
-  storedPassword: unknown,
-  password: string,
-) => {
-  const passwordHash = await getPasswordHash(userId);
-  const plaintextPassword = toPlaintextPassword(storedPassword);
-
-  if (plaintextPassword !== undefined) {
-    if (!isSameSecret(password, plaintextPassword)) return false;
-
-    if (!(await isPasswordMatchingHash(password, passwordHash))) {
-      await syncPasswordHash(userId, password).catch((error: unknown) => {
-        log.error({ err: error, userId }, "Password hash was not synced");
-      });
-    }
-
-    return true;
-  }
-
-  return isPasswordMatchingHash(password, passwordHash);
+const verifyPassword = async (userId: string, password: string) => {
+  return isPasswordMatchingHash(password, await getPasswordHash(userId));
 };
 
 const getAdminToken = async (request: FastifyRequest) => {
@@ -165,7 +138,7 @@ export const authRoutes = async (app: FastifyInstance) => {
 
       const userDoc = snapshot.size === 1 ? snapshot.docs[0] : undefined;
 
-      if (!userDoc || !(await verifyPassword(request.log, userDoc.id, userDoc.get("password"), password))) {
+      if (!userDoc || !(await verifyPassword(userDoc.id, password))) {
         request.log.warn({ code }, "Failed login attempt");
 
         return reply.code(401).send({ message: "Invalid credentials" });
