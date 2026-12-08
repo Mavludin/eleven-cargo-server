@@ -58,6 +58,7 @@ const getOrdersMapByCodes = async (codes: string[]) => {
 };
 
 const orderInternalsRef = (orderId: string) => db.collection("orderInternals").doc(orderId);
+const pushQueueRef = (orderId: string) => db.collection("pushQueue").doc(orderId);
 
 const getOrderInternalsByIds = async (orderIds: string[]) => {
   const result: Record<string, Record<string, unknown> | undefined> = {};
@@ -163,6 +164,42 @@ const flushBatches = async (writesByOrder: PendingWrite[][]) => {
   if (batchSize > 0) await batch.commit();
 };
 
+const getQueuedOrdersByOwner = async (orderIds: string[]) => {
+  const ordersByOwner = new Map<string, string[]>();
+
+  for (const chunk of chunkArray(orderIds, FIRESTORE_BATCH_LIMIT)) {
+    const snapshots = await db.getAll(...chunk.map((orderId) => db.collection("orders").doc(orderId)));
+
+    for (const snapshot of snapshots) {
+      const userId: unknown = snapshot.get("userId");
+      const code: unknown = snapshot.get("code");
+      if (typeof userId !== "string" || typeof code !== "string") continue;
+
+      const codes = ordersByOwner.get(userId) ?? [];
+      codes.push(code);
+      ordersByOwner.set(userId, codes);
+    }
+  }
+
+  return ordersByOwner;
+};
+
+const sendQueuedPushNotifications = async (users: UserItem[]) => {
+  const queue = await db.collection("pushQueue").get();
+  if (queue.empty) return { recipients: 0, sent: 0 };
+
+  const ordersByOwner = await getQueuedOrdersByOwner(queue.docs.map((doc) => doc.id));
+  const pushStats = await sendNewOrdersPushNotifications(ordersByOwner, users);
+
+  for (const chunk of chunkArray(queue.docs, FIRESTORE_BATCH_LIMIT)) {
+    const batch = db.batch();
+    chunk.forEach((doc) => batch.delete(doc.ref));
+    await batch.commit();
+  }
+
+  return pushStats;
+};
+
 export class ImportAlreadyRunningError extends Error {
   constructor() {
     super("Импорт заказов уже выполняется");
@@ -237,7 +274,6 @@ const importOrders = async (
   };
 
   const pendingWrites: PendingWrite[][] = [];
-  const newOrdersByOwner = new Map<string, string[]>();
   const skippedDuplicateUserCodes = new Set<string>();
   const reassignments: UserReassignment[] = [];
 
@@ -281,12 +317,9 @@ const importOrders = async (
       pendingWrites.push([
         { ref: orderRef, data, merge: false },
         { ref: orderInternalsRef(orderRef.id), data: internals, merge: false },
+        { ref: pushQueueRef(orderRef.id), data: { createdAt: data.createdate }, merge: false },
       ]);
       stats.created += 1;
-
-      const ownerCodes = newOrdersByOwner.get(user.id) ?? [];
-      ownerCodes.push(orderCode);
-      newOrdersByOwner.set(user.id, ownerCodes);
       continue;
     }
 
@@ -324,9 +357,9 @@ const importOrders = async (
 
   await flushBatches(pendingWrites);
 
-  if (trigger === "cron" && newOrdersByOwner.size > 0) {
+  if (trigger === "cron") {
     try {
-      const pushStats = await sendNewOrdersPushNotifications(newOrdersByOwner, users);
+      const pushStats = await sendQueuedPushNotifications(users);
       stats.pushRecipients = pushStats.recipients;
       stats.pushNotificationsSent = pushStats.sent;
     } catch (error) {
