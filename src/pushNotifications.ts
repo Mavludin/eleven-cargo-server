@@ -199,6 +199,59 @@ const removeInvalidTokens = async (refs: TokenRef[], responses: SendResponse[]) 
   }
 };
 
+const sendPushToRecipient = async (recipientId: string, count: number, tokenRefs: TokenRef[]) => {
+  const tokens = tokenRefs.map((ref) => ref.token);
+  const title = "Eleven Cargo";
+  const body = buildNotificationBody(count);
+
+  console.log("Push send start:", {
+    recipientId,
+    deviceIds: tokenRefs.map((ref) => ref.deviceId),
+    tokenCount: tokens.length,
+    newOrdersCount: count,
+  });
+
+  const response = await messaging.sendEachForMulticast({
+    tokens,
+    notification: {
+      title,
+      body,
+    },
+    data: buildShipmentsPushData(count),
+    apns: {
+      headers: {
+        "apns-priority": "10",
+        "apns-push-type": "alert",
+      },
+      payload: {
+        aps: {
+          alert: {
+            title,
+            body,
+          },
+          sound: "default",
+        },
+      },
+    },
+    android: {
+      priority: "high",
+      notification: {
+        sound: "default",
+      },
+    },
+  });
+
+  console.log("Push send result:", {
+    recipientId,
+    successCount: response.successCount,
+    failureCount: response.failureCount,
+  });
+
+  await removeInvalidTokens(tokenRefs, response.responses);
+
+  return response.successCount;
+};
+
 export const sendNewOrdersPushNotifications = async (
   newOrdersByOwner: Map<string, string[]>,
   users: UserItem[],
@@ -230,56 +283,11 @@ export const sendNewOrdersPushNotifications = async (
 
     recipientsWithTokens += 1;
 
-    const tokens = tokenRefs.map((ref) => ref.token);
-    const count = codes.length;
-    const title = "Eleven Cargo";
-    const body = buildNotificationBody(count);
-
-    console.log("Push send start:", {
-      recipientId,
-      deviceIds: tokenRefs.map((ref) => ref.deviceId),
-      tokenCount: tokens.length,
-      newOrdersCount: count,
-    });
-
-    const response = await messaging.sendEachForMulticast({
-      tokens,
-      notification: {
-        title,
-        body,
-      },
-      data: buildShipmentsPushData(count),
-      apns: {
-        headers: {
-          "apns-priority": "10",
-          "apns-push-type": "alert",
-        },
-        payload: {
-          aps: {
-            alert: {
-              title,
-              body,
-            },
-            sound: "default",
-          },
-        },
-      },
-      android: {
-        priority: "high",
-        notification: {
-          sound: "default",
-        },
-      },
-    });
-
-    console.log("Push send result:", {
-      recipientId,
-      successCount: response.successCount,
-      failureCount: response.failureCount,
-    });
-
-    sent += response.successCount;
-    await removeInvalidTokens(tokenRefs, response.responses);
+    try {
+      sent += await sendPushToRecipient(recipientId, codes.length, tokenRefs);
+    } catch (error) {
+      console.error("Push send to recipient failed:", { recipientId, error });
+    }
   }
 
   return {
