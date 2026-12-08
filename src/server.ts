@@ -1,6 +1,7 @@
 import Fastify, { type FastifyRequest } from "fastify";
 import cors from "@fastify/cors";
 import cron from "node-cron";
+import { z } from "zod";
 
 import { sendAlert } from "./alerts";
 import { authRoutes } from "./auth";
@@ -10,6 +11,17 @@ import { ImportAlreadyRunningError, runOrdersImport } from "./importOrders";
 import { getImportStatus, recordImportFailure, recordImportSuccess } from "./importStatus";
 
 const MAX_REPORTED_DUPLICATES = 50;
+
+const importRunQuerySchema = z
+  .object({
+    maxUserReassignments: z.string().regex(/^\d+$/).transform(Number).optional(),
+  })
+  .strict();
+
+const formatCodes = (codes: string[]) => {
+  const more = codes.length > MAX_REPORTED_DUPLICATES ? " и др." : "";
+  return `${codes.slice(0, MAX_REPORTED_DUPLICATES).join(", ")}${more}`;
+};
 
 const isJobRequestAuthorized = (request: FastifyRequest) => {
   return Boolean(env.JOB_TOKEN) && request.headers["x-job-token"] === env.JOB_TOKEN;
@@ -30,16 +42,17 @@ export const buildServer = () => {
 
   app.register(authRoutes);
 
-  const executeImport = async (trigger: "cron" | "manual") => {
+  const executeImport = async (trigger: "cron" | "manual", maxUserReassignments?: number) => {
     try {
-      app.log.info({ trigger }, "Orders import started");
-      const stats = await runOrdersImport(trigger);
+      app.log.info({ trigger, maxUserReassignments }, "Orders import started");
+      const stats = await runOrdersImport(trigger, maxUserReassignments);
       recordImportSuccess();
       app.log.info({ trigger, stats }, "Orders import completed");
 
       const exportedCount = stats.created + stats.updated;
       const duplicateCount = stats.duplicateOrderCodes.length;
-      if (exportedCount > 0 || duplicateCount > 0) {
+      const duplicateUserCount = stats.duplicateUserCodes.length;
+      if (exportedCount > 0 || duplicateCount > 0 || duplicateUserCount > 0) {
         await sendAlert({
           title: "Успешная выгрузка Google Sheet -> Firestore",
           description: [
@@ -51,9 +64,9 @@ export const buildServer = () => {
             `Пропущено (нет номера накладной): ${stats.skippedMissingOrderCodes}`,
             `Пуши: ${stats.pushNotificationsSent} (${stats.pushRecipients} получателей)`,
             duplicateCount > 0 &&
-              `Номера накладных повторяются в таблице (${duplicateCount}), выгружен груз с более поздней датой прибытия:${stats.duplicateOrderCodes
-                .slice(0, MAX_REPORTED_DUPLICATES)
-                .join(", ")}${duplicateCount > MAX_REPORTED_DUPLICATES ? " и др." : ""}`,
+              `Номера накладных повторяются в таблице (${duplicateCount}), выгружен груз с более поздней датой прибытия:${formatCodes(stats.duplicateOrderCodes)}`,
+            duplicateUserCount > 0 &&
+              `Один код у нескольких клиентов (${duplicateUserCount}), их строки пропущены (${stats.skippedDuplicateUsers}) - исправьте коды в админке: ${formatCodes(stats.duplicateUserCodes)}`,
           ]
             .filter(Boolean)
             .join("\n"),
@@ -96,8 +109,15 @@ export const buildServer = () => {
       return reply.code(401).send({ message: "Unauthorized" });
     }
 
+    const query = importRunQuerySchema.safeParse(request.query);
+    if (!query.success) {
+      return reply
+        .code(400)
+        .send({ message: "Only maxUserReassignments is allowed, as a non-negative integer" });
+    }
+
     try {
-      const stats = await executeImport("manual");
+      const stats = await executeImport("manual", query.data.maxUserReassignments);
       return { ok: true, stats };
     } catch (error) {
       if (error instanceof ImportAlreadyRunningError) {

@@ -132,3 +132,58 @@ export const toImportOrderItems = (rows: string[][]): ImportOrderItem[] => {
     return acc;
   }, []);
 };
+
+const MAX_REPORTED_REASSIGNMENTS = 10;
+
+export const DEFAULT_MAX_USER_REASSIGNMENTS = 20;
+
+export type UserReassignment = {
+  orderCode: string;
+  fromUserCode: string;
+  toUserCode: string;
+};
+
+export type UsersByCode<T> = {
+  byCode: Map<string, T>;
+  duplicateCodes: Set<string>;
+};
+
+export const indexUsersByCode = <T extends { code?: unknown }>(users: T[]): UsersByCode<T> => {
+  const byCode = new Map<string, T>();
+  const duplicateCodes = new Set<string>();
+
+  for (const user of users) {
+    const code =
+      typeof user.code === "string" || typeof user.code === "number" ? String(user.code).trim() : "";
+    if (!code) continue;
+
+    if (byCode.has(code)) duplicateCodes.add(code);
+    byCode.set(code, user);
+  }
+
+  for (const code of duplicateCodes) byCode.delete(code);
+
+  return { byCode, duplicateCodes };
+};
+
+export const findUserByCode = <T>({ byCode, duplicateCodes }: UsersByCode<T>, rawCode = "") => {
+  const code = rawCode.trim();
+
+  return { code, isDuplicate: duplicateCodes.has(code), user: byCode.get(code) };
+};
+
+export const ensureReassignmentsWithinLimit = (reassignments: UserReassignment[], limit: number) => {
+  if (reassignments.length <= limit) return;
+
+  const examples = reassignments
+    .slice(0, MAX_REPORTED_REASSIGNMENTS)
+    .map(({ orderCode, fromUserCode, toUserCode }) => `${orderCode}: ${fromUserCode} → ${toUserCode}`)
+    .join(", ");
+  const more = reassignments.length > MAX_REPORTED_REASSIGNMENTS ? " и др." : "";
+
+  throw new Error(
+    `Импорт остановлен, ничего не записано: у ${reassignments.length} грузов меняется клиент (порог ${limit}). ` +
+      `Проверьте столбец «КОД»; если так задумано - запустите импорт вручную с maxUserReassignments=${reassignments.length}. ` +
+      `Примеры: ${examples}${more}`,
+  );
+};
