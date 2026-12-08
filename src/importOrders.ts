@@ -190,6 +190,9 @@ const sendQueuedPushNotifications = async (users: UserItem[]) => {
 
   const ordersByOwner = await getQueuedOrdersByOwner(queue.docs.map((doc) => doc.id));
   const pushStats = await sendNewOrdersPushNotifications(ordersByOwner, users);
+  if (pushStats.recipients > 0 && pushStats.sent === 0) {
+    throw new Error("No push was delivered, the queue is kept for the next run");
+  }
 
   for (const chunk of chunkArray(queue.docs, FIRESTORE_BATCH_LIMIT)) {
     const batch = db.batch();
