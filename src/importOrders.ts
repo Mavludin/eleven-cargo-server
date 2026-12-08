@@ -208,6 +208,8 @@ export class ImportAlreadyRunningError extends Error {
 
 let isImportRunning = false;
 
+export const isOrdersImportRunning = () => isImportRunning;
+
 export const runOrdersImport = async (
   trigger: "cron" | "manual",
   maxUserReassignments = DEFAULT_MAX_USER_REASSIGNMENTS,
