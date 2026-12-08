@@ -3,13 +3,18 @@ import { FieldValue, type DocumentReference } from "firebase-admin/firestore";
 import { db } from "./firebase";
 import { fetchSheetRows } from "./googleSheets";
 import {
+  DEFAULT_MAX_USER_REASSIGNMENTS,
+  ensureReassignmentsWithinLimit,
+  findUserByCode,
   getMissingRequiredColumns,
   generateOrderInternals,
   generateOrderItem,
+  indexUsersByCode,
   isImportTableValid,
   parseDate,
   parseObject,
   toImportOrderItems,
+  type UserReassignment,
 } from "./utils";
 import { sendNewOrdersPushNotifications } from "./pushNotifications";
 import type { ImportOrderItem, ImportStats, OrderItem, UserItem } from "./types";
@@ -29,12 +34,7 @@ const getUsersData = async () => {
   const snapshot = await db.collection("users").get();
   const users = snapshot.docs.map((doc) => ({ id: doc.id, ...doc.data() })) as UserItem[];
 
-  const byCode = users.reduce<Record<string, UserItem | undefined>>((acc, user) => {
-    acc[user.code] = user;
-    return acc;
-  }, {});
-
-  return { users, byCode };
+  return { users, ...indexUsersByCode(users) };
 };
 
 const getOrdersMapByCodes = async (codes: string[]) => {
@@ -171,13 +171,16 @@ export class ImportAlreadyRunningError extends Error {
 
 let isImportRunning = false;
 
-export const runOrdersImport = async (trigger: "cron" | "manual"): Promise<ImportStats> => {
+export const runOrdersImport = async (
+  trigger: "cron" | "manual",
+  maxUserReassignments = DEFAULT_MAX_USER_REASSIGNMENTS,
+): Promise<ImportStats> => {
   if (isImportRunning) throw new ImportAlreadyRunningError();
 
   isImportRunning = true;
 
   try {
-    return await importOrders(trigger);
+    return await importOrders(trigger, maxUserReassignments);
   } finally {
     isImportRunning = false;
   }
@@ -185,6 +188,7 @@ export const runOrdersImport = async (trigger: "cron" | "manual"): Promise<Impor
 
 const importOrders = async (
   trigger: "cron" | "manual",
+  maxUserReassignments: number,
 ): Promise<ImportStats> => {
   const sheetRows = await fetchSheetRows();
   const importItems = toImportOrderItems(sheetRows);
@@ -204,7 +208,8 @@ const importOrders = async (
     );
   }
 
-  const { users, byCode: usersMap } = await getUsersData();
+  const { users, ...usersByCode } = await getUsersData();
+  const userCodeById = new Map(users.map((user) => [user.id, user.code]));
   const { uniqueItems, duplicateCodes } = keepNewestRowPerOrderCode(importItems);
 
   const orderCodes = uniqueItems
@@ -222,15 +227,19 @@ const importOrders = async (
     created: 0,
     updated: 0,
     skippedMissingUsers: 0,
+    skippedDuplicateUsers: 0,
     skippedMissingOrderCodes: 0,
     skippedEmptyRows: Math.max(0, sheetRows.length - importItems.length - 1),
     pushRecipients: 0,
     pushNotificationsSent: 0,
     duplicateOrderCodes: duplicateCodes,
+    duplicateUserCodes: [],
   };
 
   const pendingWrites: PendingWrite[][] = [];
   const newOrdersByOwner = new Map<string, string[]>();
+  const skippedDuplicateUserCodes = new Set<string>();
+  const reassignments: UserReassignment[] = [];
 
   for (const item of uniqueItems) {
     const orderCode = item["Номер накладной"]?.trim();
@@ -239,7 +248,13 @@ const importOrders = async (
       continue;
     }
 
-    const user = usersMap[item["КОД"]];
+    const { code: userCode, isDuplicate, user } = findUserByCode(usersByCode, item["КОД"]);
+    if (isDuplicate) {
+      stats.skippedDuplicateUsers += 1;
+      skippedDuplicateUserCodes.add(userCode);
+      continue;
+    }
+
     if (!user) {
       stats.skippedMissingUsers += 1;
       continue;
@@ -275,6 +290,14 @@ const importOrders = async (
       continue;
     }
 
+    if (existingOrder.userId !== user.id) {
+      reassignments.push({
+        orderCode,
+        fromUserCode: userCodeById.get(existingOrder.userId) ?? existingOrder.userId,
+        toUserCode: userCode,
+      });
+    }
+
     const patch: Partial<OrderItem> = { ...parsedOrder, userId: user.id };
     const isStoredPackingListStale = packingList !== undefined || existingOrder.userId !== user.id;
     const shouldDeletePackingList =
@@ -295,6 +318,9 @@ const importOrders = async (
     pendingWrites.push(writes);
     stats.updated += 1;
   }
+
+  ensureReassignmentsWithinLimit(reassignments, maxUserReassignments);
+  stats.duplicateUserCodes = Array.from(skippedDuplicateUserCodes);
 
   await flushBatches(pendingWrites);
 

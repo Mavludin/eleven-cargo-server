@@ -78,9 +78,11 @@ export type ImportStats = {
   created: number;
   updated: number;
   skippedMissingUsers: number;
+  skippedDuplicateUsers: number;
   skippedMissingOrderCodes: number;
   skippedEmptyRows: number;
   pushRecipients: number;
   pushNotificationsSent: number;
   duplicateOrderCodes: string[];
+  duplicateUserCodes: string[];
 };
