@@ -52,7 +52,7 @@ export const buildServer = () => {
       const exportedCount = stats.created + stats.updated;
       const duplicateCount = stats.duplicateOrderCodes.length;
       const duplicateUserCount = stats.duplicateUserCodes.length;
-      if (exportedCount > 0 || duplicateCount > 0 || duplicateUserCount > 0) {
+      if (exportedCount > 0 || duplicateCount > 0 || duplicateUserCount > 0 || stats.pushRecipients > 0) {
         await sendAlert({
           title: "Успешная выгрузка Google Sheet -> Firestore",
           description: [
