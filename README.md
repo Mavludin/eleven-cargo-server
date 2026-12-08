@@ -108,6 +108,7 @@ npx firebase-tools@14 deploy --only firestore:rules --project <id>
    - `CRON_ENABLED=true`
 5. Для ручного запуска импорта (`POST /jobs/import-orders/run`) задай `JOB_TOKEN`.
 6. Внешний монитор (UptimeRobot) проверяет `/status`; `/health` - только что процесс жив.
+7. Остановка (`SIGTERM`/`SIGINT`, в том числе при деплое): сервер перестаёт запускать cron, ждёт идущий импорт по расписанию (до 60 с) и текущие HTTP-запросы и выходит с кодом 0 - в логе `Shutting down`, затем `Shutdown complete`; если импорт не уложился, перед этим `Orders import interrupted by shutdown`. Если платформа убьёт процесс раньше, импорт допишет следующий запуск, а пуши по новым грузам останутся в `pushQueue`.
 
 ## Smoke test after deploy
 
