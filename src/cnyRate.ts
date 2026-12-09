@@ -1,7 +1,13 @@
 import type { FastifyBaseLogger } from "fastify";
 
 import { sendAlert } from "./alerts";
-import { findLatestCnyRate, type CnyRate } from "./cnyRateFeed";
+import {
+  DEFAULT_MAX_RATE_CHANGE_PERCENT,
+  ensureRateChangeWithinLimit,
+  findLatestCnyRate,
+  RateChangeTooLargeError,
+  type CnyRate,
+} from "./cnyRateFeed";
 import { env } from "./config";
 import { db } from "./firebase";
 
@@ -38,10 +44,6 @@ const validateRate = (rate: CnyRate) => {
   if (!Number.isFinite(rate.rate) || rate.rate < MIN_RATE || rate.rate > MAX_RATE) {
     throw new Error(`Курс ${rate.rate} ₽ вне допустимого диапазона ${MIN_RATE}–${MAX_RATE} ₽ (${rate.postUrl})`);
   }
-
-  if (rate.rateDate > getMoscowDate()) {
-    throw new Error(`Дата курса ${rate.rateDate} в будущем (${rate.postUrl})`);
-  }
 };
 
 const fetchChannelHtml = async (sourceUrl: string) => {
@@ -74,12 +76,14 @@ const isSameRate = (a: CnyRate, b: CnyRate) => {
   return a.rate === b.rate && a.rateDate === b.rateDate && a.postUrl === b.postUrl;
 };
 
-export const updateCnyRate = async (): Promise<CnyRateUpdateResult> => {
+export const updateCnyRate = async (
+  maxRateChangePercent = DEFAULT_MAX_RATE_CHANGE_PERCENT,
+): Promise<CnyRateUpdateResult> => {
   if (!env.CNY_RATE_SOURCE_URL) {
     throw new Error("Не задан адрес ленты канала (CNY_RATE_SOURCE_URL)");
   }
 
-  const latest = findLatestCnyRate(await fetchChannelHtml(env.CNY_RATE_SOURCE_URL));
+  const latest = findLatestCnyRate(await fetchChannelHtml(env.CNY_RATE_SOURCE_URL), getMoscowDate());
   if (!latest) {
     throw new Error("В ленте канала не найден пост с датой и курсом «от 1 000 ¥»");
   }
@@ -91,11 +95,14 @@ export const updateCnyRate = async (): Promise<CnyRateUpdateResult> => {
     return { status: "unchanged", rate: stored };
   }
 
+  if (stored) ensureRateChangeWithinLimit(stored, latest, maxRateChangePercent);
+
   await cnyRateDoc().set({ ...latest, updatedAt: new Date().toISOString() });
   return { status: "updated", rate: latest };
 };
 
 let lastMissingRateAlertDate: string | undefined;
+let lastRateChangeAlert: string | undefined;
 
 export const runScheduledCnyRateUpdate = async (log: FastifyBaseLogger) => {
   const today = getMoscowDate();
@@ -109,6 +116,12 @@ export const runScheduledCnyRateUpdate = async (log: FastifyBaseLogger) => {
   } catch (error) {
     failureReason = error instanceof Error ? error.message : "Unknown CNY rate error";
     log.error({ err: error }, "CNY rate update failed");
+
+    if (error instanceof RateChangeTooLargeError && failureReason !== lastRateChangeAlert) {
+      lastRateChangeAlert = failureReason;
+      lastMissingRateAlertDate = today;
+      await sendAlert({ title: "Курс юаня не записан: слишком большое изменение", description: failureReason });
+    }
   }
 
   const isAlertDue = getMoscowHour() >= MISSING_RATE_ALERT_HOUR && rateDate !== today;
