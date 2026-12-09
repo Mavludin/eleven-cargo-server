@@ -1,5 +1,5 @@
 const POST_ID_PATTERN = /^([\w]+)\/(\d+)"/;
-const MESSAGE_TEXT_PATTERN = /<div class="tgme_widget_message_text[^"]*"[^>]*>([\s\S]*?)<\/div>/;
+const MESSAGE_TEXT_PATTERN = /<div class="tgme_widget_message_text[^"]*\bjs-message_text\b[^"]*"[^>]*>([\s\S]*?)<\/div>/;
 const RATE_DATE_PATTERN = /(\d{2})\.(\d{2})\.(\d{4})/;
 const FROM_1000_RATE_PATTERN = /от\s*1[.\s ]?000\s*¥\s*[-–—]\s*(\d{1,3}(?:[.,]\d{1,4})?)\s*₽/i;
 const HTML_ENTITIES: Record<string, string> = {
@@ -10,6 +10,8 @@ const HTML_ENTITIES: Record<string, string> = {
   apos: "'",
   nbsp: " ",
 };
+
+export const DEFAULT_MAX_RATE_CHANGE_PERCENT = 10;
 
 export type CnyRate = {
   rate: number;
@@ -71,17 +73,31 @@ const isNewerPost = (post: CnyRatePost, other: CnyRatePost) => {
   return post.postNumber > other.postNumber;
 };
 
-export const findLatestCnyRate = (html: string): CnyRate | undefined => {
+export const findLatestCnyRate = (html: string, today: string): CnyRate | undefined => {
   const latest = html
     .split('data-post="')
     .slice(1)
     .map(parsePost)
     .reduce<CnyRatePost | undefined>((newest, post) => {
-      if (!post) return newest;
+      if (!post || post.rateDate > today) return newest;
       return !newest || isNewerPost(post, newest) ? post : newest;
     }, undefined);
 
   if (!latest) return undefined;
 
   return { rate: latest.rate, rateDate: latest.rateDate, postUrl: latest.postUrl };
+};
+
+export class RateChangeTooLargeError extends Error {}
+
+export const ensureRateChangeWithinLimit = (previous: CnyRate, next: CnyRate, maxChangePercent: number) => {
+  if (!(previous.rate > 0)) return;
+
+  const changePercent = Math.round((Math.abs(next.rate - previous.rate) / previous.rate) * 1000) / 10;
+  if (changePercent <= maxChangePercent) return;
+
+  throw new RateChangeTooLargeError(
+    `Курс ${next.rate} ₽ (${next.postUrl}) не записан: он отличается от прошлого ${previous.rate} ₽ на ${changePercent.toFixed(1)}% (порог ${maxChangePercent}%). ` +
+      `Если курс верный - запустите обновление вручную с maxRateChangePercent=${Math.ceil(changePercent)}.`,
+  );
 };

@@ -18,6 +18,12 @@ const importRunQuerySchema = z
   })
   .strict();
 
+const cnyRateRunQuerySchema = z
+  .object({
+    maxRateChangePercent: z.string().regex(/^\d+$/).transform(Number).optional(),
+  })
+  .strict();
+
 const formatCodes = (codes: string[]) => {
   const more = codes.length > MAX_REPORTED_DUPLICATES ? " и др." : "";
   return `${codes.slice(0, MAX_REPORTED_DUPLICATES).join(", ")}${more}`;
@@ -133,8 +139,13 @@ export const buildServer = () => {
       return reply.code(401).send({ message: "Unauthorized" });
     }
 
+    const query = cnyRateRunQuerySchema.safeParse(request.query);
+    if (!query.success) {
+      return reply.code(400).send({ message: "Only maxRateChangePercent is allowed, as a non-negative integer" });
+    }
+
     try {
-      const result = await updateCnyRate();
+      const result = await updateCnyRate(query.data.maxRateChangePercent);
       return { ok: true, ...result };
     } catch (error) {
       request.log.error({ err: error }, "CNY rate update failed");
