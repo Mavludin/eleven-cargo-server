@@ -5,9 +5,9 @@
   "main": "dist/index.js",
   "scripts": {
     "dev": "tsx watch src/index.ts",
-    "start": "node dist/index.js",
+    "start": "exec node dist/index.js",
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test tests/import.test.ts",
+    "test": "tsx --test tests/import.test.ts tests/startScript.test.ts",
     "build": "tsc -p tsconfig.json",
     "test:rules": "npx --yes firebase-tools@14 emulators:exec --only firestore --project demo-eleven-cargo \"tsx --test tests/firestore.rules.test.ts\""
   },
