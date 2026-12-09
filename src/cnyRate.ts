@@ -1,6 +1,7 @@
 import type { FastifyBaseLogger } from "fastify";
 
 import { sendAlert } from "./alerts";
+import { findLatestCnyRate, type CnyRate } from "./cnyRateFeed";
 import { env } from "./config";
 import { db } from "./firebase";
 
@@ -10,28 +11,6 @@ const FETCH_TIMEOUT_MS = 15_000;
 const MISSING_RATE_ALERT_HOUR = 16;
 const MIN_RATE = 5;
 const MAX_RATE = 50;
-const POST_ID_PATTERN = /^([\w]+)\/(\d+)"/;
-const MESSAGE_TEXT_PATTERN = /<div class="tgme_widget_message_text[^"]*"[^>]*>([\s\S]*?)<\/div>/;
-const RATE_DATE_PATTERN = /(\d{2})\.(\d{2})\.(\d{4})/;
-const FROM_1000_RATE_PATTERN = /от\s*1[.\s ]?000\s*¥\s*[-–—]\s*(\d{1,3}(?:[.,]\d{1,4})?)\s*₽/i;
-const HTML_ENTITIES: Record<string, string> = {
-  amp: "&",
-  lt: "<",
-  gt: ">",
-  quot: '"',
-  apos: "'",
-  nbsp: " ",
-};
-
-export type CnyRate = {
-  rate: number;
-  rateDate: string;
-  postUrl: string;
-};
-
-type CnyRatePost = CnyRate & {
-  postNumber: number;
-};
 
 export type CnyRateUpdateResult = {
   status: "updated" | "unchanged";
@@ -39,71 +18,6 @@ export type CnyRateUpdateResult = {
 };
 
 const cnyRateDoc = () => db.collection("config").doc("cnyRate");
-
-const decodeHtmlEntities = (text: string) => {
-  return text.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (entity, code: string) => {
-    if (code.startsWith("#x") || code.startsWith("#X")) return String.fromCodePoint(Number.parseInt(code.slice(2), 16));
-    if (code.startsWith("#")) return String.fromCodePoint(Number.parseInt(code.slice(1), 10));
-    return HTML_ENTITIES[code.toLowerCase()] ?? entity;
-  });
-};
-
-const toPlainText = (html: string) => {
-  return decodeHtmlEntities(html.replace(/<br\s*\/?>/gi, "\n").replace(/<[^>]+>/g, ""));
-};
-
-const toRateDate = (day: string, month: string, year: string) => {
-  const date = new Date(Date.UTC(Number(year), Number(month) - 1, Number(day)));
-  const isValidDate =
-    date.getUTCFullYear() === Number(year) &&
-    date.getUTCMonth() === Number(month) - 1 &&
-    date.getUTCDate() === Number(day);
-
-  return isValidDate ? `${year}-${month}-${day}` : undefined;
-};
-
-const parsePost = (chunk: string): CnyRatePost | undefined => {
-  const postId = POST_ID_PATTERN.exec(chunk);
-  const messageHtml = MESSAGE_TEXT_PATTERN.exec(chunk)?.[1];
-  if (!postId || messageHtml === undefined) return undefined;
-
-  const text = toPlainText(messageHtml);
-  const dateParts = RATE_DATE_PATTERN.exec(text);
-  const rateText = FROM_1000_RATE_PATTERN.exec(text)?.[1];
-  if (!dateParts || !rateText) return undefined;
-
-  const rateDate = toRateDate(dateParts[1], dateParts[2], dateParts[3]);
-  if (!rateDate) return undefined;
-
-  const [, channel, postNumber] = postId;
-
-  return {
-    rate: Number(rateText.replace(",", ".")),
-    rateDate,
-    postUrl: `https://t.me/${channel}/${postNumber}`,
-    postNumber: Number(postNumber),
-  };
-};
-
-const isNewerPost = (post: CnyRatePost, other: CnyRatePost) => {
-  if (post.rateDate !== other.rateDate) return post.rateDate > other.rateDate;
-  return post.postNumber > other.postNumber;
-};
-
-export const findLatestCnyRate = (html: string): CnyRate | undefined => {
-  const latest = html
-    .split('data-post="')
-    .slice(1)
-    .map(parsePost)
-    .reduce<CnyRatePost | undefined>((newest, post) => {
-      if (!post) return newest;
-      return !newest || isNewerPost(post, newest) ? post : newest;
-    }, undefined);
-
-  if (!latest) return undefined;
-
-  return { rate: latest.rate, rateDate: latest.rateDate, postUrl: latest.postUrl };
-};
 
 const getMoscowDate = (date = new Date()) => {
   return new Intl.DateTimeFormat("en-CA", {
