@@ -1,5 +1,8 @@
+import { randomUUID } from "node:crypto";
+
 import { FieldValue, type DocumentReference } from "firebase-admin/firestore";
 
+import { env } from "./config";
 import { db } from "./firebase";
 import { fetchSheetRows } from "./googleSheets";
 import {
@@ -9,6 +12,7 @@ import {
   getMissingRequiredColumns,
   generateOrderInternals,
   generateOrderItem,
+  getImportLeaseBusyUntil,
   indexUsersByCode,
   isImportTableValid,
   parseDate,
@@ -203,11 +207,56 @@ const sendQueuedPushNotifications = async (users: UserItem[]) => {
   return pushStats;
 };
 
+const IMPORT_LEASE_MS = 15 * 60 * 1000;
+const processId = randomUUID();
+
+const importLeaseRef = () => db.collection("jobLocks").doc("ordersImport");
+
+const formatLeaseTime = (time: number) => {
+  const roundedUpToMinute = Math.ceil(time / 60_000) * 60_000;
+  return new Intl.DateTimeFormat("ru-RU", { timeZone: env.CRON_TZ, hour: "2-digit", minute: "2-digit" }).format(
+    roundedUpToMinute,
+  );
+};
+
 export class ImportAlreadyRunningError extends Error {
-  constructor() {
-    super("Импорт заказов уже выполняется");
+  constructor(busyUntil?: number) {
+    super(
+      busyUntil === undefined
+        ? "Импорт заказов уже выполняется"
+        : `Импорт заказов уже выполняется в другом процессе, блокировка снимется не позже ${formatLeaseTime(busyUntil)} (${env.CRON_TZ})`,
+    );
   }
 }
+
+const acquireImportLease = async () => {
+  const busyUntil = await db.runTransaction(async (transaction) => {
+    const ref = importLeaseRef();
+    const snapshot = await transaction.get(ref);
+    const now = snapshot.readTime.toMillis();
+    const owner: unknown = snapshot.get("owner");
+    const expiresAt: unknown = snapshot.get("expiresAt");
+    const leaseBusyUntil = getImportLeaseBusyUntil({ owner, expiresAt }, processId, now);
+    if (leaseBusyUntil !== undefined) return leaseBusyUntil;
+
+    transaction.set(ref, { owner: processId, expiresAt: new Date(now + IMPORT_LEASE_MS).toISOString() });
+    return undefined;
+  });
+
+  if (busyUntil !== undefined) throw new ImportAlreadyRunningError(busyUntil);
+};
+
+const releaseImportLease = async () => {
+  try {
+    await db.runTransaction(async (transaction) => {
+      const ref = importLeaseRef();
+      const snapshot = await transaction.get(ref);
+      if (snapshot.get("owner") === processId) transaction.delete(ref);
+    });
+  } catch (error) {
+    console.error("Import lease release failed:", error);
+  }
+};
 
 let isImportRunning = false;
 
@@ -222,8 +271,10 @@ export const runOrdersImport = async (
   isImportRunning = true;
 
   try {
+    await acquireImportLease();
     return await importOrders(trigger, maxUserReassignments);
   } finally {
+    await releaseImportLease();
     isImportRunning = false;
   }
 };

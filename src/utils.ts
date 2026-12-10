@@ -187,3 +187,10 @@ export const ensureReassignmentsWithinLimit = (reassignments: UserReassignment[]
       `Примеры: ${examples}${more}`,
   );
 };
+
+export const getImportLeaseBusyUntil = (lease: { owner: unknown; expiresAt: unknown }, owner: string, now: number) => {
+  if (lease.owner === owner || typeof lease.expiresAt !== "string") return undefined;
+
+  const expiresAt = Date.parse(lease.expiresAt);
+  return expiresAt > now ? expiresAt : undefined;
+};
