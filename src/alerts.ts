@@ -1,6 +1,8 @@
 import { env } from "./config";
+import { isTelegramSuccess } from "./utils";
 
 const ALERT_TIMEOUT_MS = 15_000;
+const MAX_LOGGED_RESPONSE_LENGTH = 500;
 
 type AlertPayload = {
   title: string;
@@ -28,8 +30,11 @@ export const sendAlert = async ({ title, description }: AlertPayload) => {
       signal: AbortSignal.timeout(ALERT_TIMEOUT_MS),
     });
 
-    if (!response.ok) {
-      console.error(`[ALERT] Telegram responded ${response.status}: ${await response.text()}\n${text}`);
+    const responseText = await response.text();
+
+    if (!isTelegramSuccess(responseText)) {
+      const loggedResponse = responseText.slice(0, MAX_LOGGED_RESPONSE_LENGTH);
+      console.error(`[ALERT] Telegram responded ${response.status}: ${loggedResponse}\n${text}`);
     }
   } catch (error) {
     console.error(`[ALERT] Telegram is unreachable, alert not sent:\n${text}`, error);
