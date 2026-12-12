@@ -71,7 +71,7 @@ npx firebase-tools@14 deploy --only firestore:rules --project <id>
 
 ## CNY rate
 
-- Раз в час с 9 до 21 (`CRON_TZ`) сервер читает публичную ленту канала по `CNY_RATE_SOURCE_URL` и берёт самый свежий пост с датой и курсом «от 1 000 ¥». В prod это Cloudflare Worker, который проксирует `https://t.me/s/elvnpay`: `t.me` с хостинга недоступен.
+- Раз в час с 9 до 21 (`CRON_TZ`) сервер читает публичную ленту канала по `CNY_RATE_SOURCE_URL` и берёт самый свежий пост с датой и курсом «от 1 000 ¥». В prod это relay (см. Telegram relay): `t.me` с хостинга недоступен.
 - Курс берётся из текста самого поста (цитата поста, на который он отвечает, не учитывается); посты с датой позже сегодняшней (`CRON_TZ`) пропускаются.
 - Курс пишется в Firestore `config/cnyRate` (`rate` - ₽ за 1 ¥, `rateDate`, `postUrl`, `updatedAt`), только если изменился и не старше сохранённого.
 - Предохранитель от опечаток: курс, который отличается от сохранённого больше чем на 10%, не пишется, и сразу уходит alert с причиной - один на каждый такой курс; alert «не обновлён» в этот день уже не приходит. Если курс верный - ручной запуск `POST /jobs/cny-rate/run?maxRateChangePercent=<N>` (значение - в тексте alert'а).
@@ -93,6 +93,21 @@ npx firebase-tools@14 deploy --only firestore:rules --project <id>
 - При ошибках отправляется alert в Telegram (если настроен).
 - При успешной выгрузке (created + updated > 0) или рассылке пушей отправляется alert в Telegram.
 
+## Telegram relay
+
+С Timeweb не открываются `t.me`, `api.telegram.org` и `*.workers.dev`, а Google открывается. Поэтому в prod между сервером и Telegram стоит веб-приложение Google Apps Script - `google-apps-script/telegram-relay.gs`:
+
+- `GET <url>` - публичная лента канала с курсом;
+- `POST <url>?path=/bot<token>/sendMessage` - одно сообщение бота; другой токен или метод - `Not found`.
+
+Развёртывание (script.google.com, аккаунт компании):
+
+1. Вставить код файла в новый проект, в свойства скрипта добавить `BOT_TOKEN` - то же значение, что `ALERT_TELEGRAM_BOT_TOKEN`.
+2. Развернуть как веб-приложение: запуск от своего имени, доступ - «Все» (не «Все, у кого есть аккаунт Google», иначе вместо ответа придёт страница входа).
+3. В Timeweb задать `CNY_RATE_SOURCE_URL=<url>` и `ALERT_TELEGRAM_API_URL=<url>?path=`, где `<url>` заканчивается на `/exec`.
+
+Код в Google сам не обновляется: после правки файла вставить его в проект и выпустить новую версию того же развёртывания - у нового развёртывания будет другой адрес. При смене токена бота обновить и `BOT_TOKEN` в скрипте. Apps Script всегда отвечает 200, поэтому отправку сервер проверяет по полю `ok` в ответе Telegram; отказ виден в логе - `[ALERT] Telegram responded`.
+
 ## Production deploy (Timeweb Cloud)
 
 Сервер работает в Timeweb Cloud (App Platform): `https://mavludin-eleven-cargo-server-8f6b.twc1.net`.
@@ -104,7 +119,7 @@ npx firebase-tools@14 deploy --only firestore:rules --project <id>
 3. Переменные окружения задаются в панели Timeweb, список - в `.env.example`:
    - Firebase credentials
    - Google Sheet settings
-   - Telegram alert settings; `ALERT_TELEGRAM_API_URL` - адрес relay, если `api.telegram.org` с хостинга недоступен
+   - Telegram alert settings; `ALERT_TELEGRAM_API_URL` и `CNY_RATE_SOURCE_URL` - адреса relay (см. Telegram relay)
    - `CORS_ORIGIN` с доменом админки (без завершающего `/`)
    - `TRUST_PROXY` - адреса прокси платформы, которым доверяется `X-Forwarded-For` (по умолчанию частные сети). IP клиента - первый недоверенный адрес справа, по нему считается лимит входа. Проверка после смены хостинга или прокси - по счётчику лимита, а не по логам (Timeweb показывает только текст сообщения, без полей вроде `remoteAddress`): `curl -si -X POST -H 'content-type: application/json' -d '{}' https://<your-backend-domain>/auth/login` по 2-3 раза вперемешку из двух разных сетей (например, с VPN и без) - у каждой свой счётчик `x-ratelimit-remaining`, и он уменьшается только от её запросов, а с заголовком `X-Forwarded-For: 203.0.113.7` счётчик продолжается, а не начинается заново. Если у разных сетей счётчик общий - сервер видит адрес прокси, его нужно добавить в `TRUST_PROXY`; если подделанный заголовок начинает новый счётчик - сервер верит заголовку от клиента, `TRUST_PROXY` нужно сузить до адресов прокси
 4. Для прода включи cron:

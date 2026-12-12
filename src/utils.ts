@@ -1,4 +1,5 @@
 import { isValid, parseISO } from "date-fns";
+import { z } from "zod";
 
 import {
   REQUIRED_ORDER_ITEM_KEYS,
@@ -193,4 +194,14 @@ export const getImportLeaseBusyUntil = (lease: { owner: unknown; expiresAt: unkn
 
   const expiresAt = Date.parse(lease.expiresAt);
   return expiresAt > now ? expiresAt : undefined;
+};
+
+const telegramSuccessSchema = z.object({ ok: z.literal(true) });
+
+export const isTelegramSuccess = (responseText: string) => {
+  try {
+    return telegramSuccessSchema.safeParse(JSON.parse(responseText)).success;
+  } catch {
+    return false;
+  }
 };
