@@ -9,12 +9,14 @@ import {
   DEFAULT_MAX_USER_REASSIGNMENTS,
   ensureReassignmentsWithinLimit,
   findUserByCode,
+  getCalendarDate,
   getMissingRequiredColumns,
   generateOrderInternals,
   generateOrderItem,
   getImportLeaseBusyUntil,
   indexUsersByCode,
   isImportTableValid,
+  isLaterShipmentWithSameCode,
   parseDate,
   parseObject,
   toImportOrderItems,
@@ -327,7 +329,10 @@ const importOrders = async (
     pushNotificationsSent: 0,
     duplicateOrderCodes: duplicateCodes,
     duplicateUserCodes: [],
+    codeCollisions: [],
   };
+
+  const today = getCalendarDate(env.CRON_TZ);
 
   const pendingWrites: PendingWrite[][] = [];
   const skippedDuplicateUserCodes = new Set<string>();
@@ -379,6 +384,17 @@ const importOrders = async (
       continue;
     }
 
+    const patch: Partial<OrderItem> = { ...parsedOrder, userId: user.id };
+    const { arrivalDate, paymentDate, ...shipmentPatch } = patch;
+
+    if (
+      !isPatchApplied(shipmentPatch, existingOrder) &&
+      isLaterShipmentWithSameCode(orderCode, arrivalDate, existingOrder.arrivalDate, today)
+    ) {
+      stats.codeCollisions.push(orderCode);
+      continue;
+    }
+
     if (existingOrder.userId !== user.id) {
       reassignments.push({
         orderCode,
@@ -387,7 +403,6 @@ const importOrders = async (
       });
     }
 
-    const patch: Partial<OrderItem> = { ...parsedOrder, userId: user.id };
     const isStoredPackingListStale = packingList !== undefined || existingOrder.userId !== user.id;
     const shouldDeletePackingList =
       isStoredPackingListStale && patch.packingList === undefined && Object.hasOwn(existingOrder, "packingList");
@@ -410,6 +425,7 @@ const importOrders = async (
 
   ensureReassignmentsWithinLimit(reassignments, maxUserReassignments);
   stats.duplicateUserCodes = Array.from(skippedDuplicateUserCodes);
+  stats.duplicateOrderCodes = duplicateCodes.filter((code) => !stats.codeCollisions.includes(code));
 
   await flushBatches(pendingWrites);
 

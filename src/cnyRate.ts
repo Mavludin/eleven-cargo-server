@@ -10,6 +10,7 @@ import {
 } from "./cnyRateFeed";
 import { env } from "./config";
 import { db } from "./firebase";
+import { getCalendarDate } from "./utils";
 
 export const CNY_RATE_CRON_SCHEDULE = "0 9-21 * * *";
 
@@ -24,15 +25,6 @@ export type CnyRateUpdateResult = {
 };
 
 const cnyRateDoc = () => db.collection("config").doc("cnyRate");
-
-const getMoscowDate = (date = new Date()) => {
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone: env.CRON_TZ,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(date);
-};
 
 const getMoscowHour = (date = new Date()) => {
   return Number(
@@ -83,7 +75,7 @@ export const updateCnyRate = async (
     throw new Error("Не задан адрес ленты канала (CNY_RATE_SOURCE_URL)");
   }
 
-  const latest = findLatestCnyRate(await fetchChannelHtml(env.CNY_RATE_SOURCE_URL), getMoscowDate());
+  const latest = findLatestCnyRate(await fetchChannelHtml(env.CNY_RATE_SOURCE_URL), getCalendarDate(env.CRON_TZ));
   if (!latest) {
     throw new Error("В ленте канала не найден пост с датой и курсом «от 1 000 ¥»");
   }
@@ -105,7 +97,7 @@ let lastMissingRateAlertDate: string | undefined;
 let lastRateChangeAlert: string | undefined;
 
 export const runScheduledCnyRateUpdate = async (log: FastifyBaseLogger) => {
-  const today = getMoscowDate();
+  const today = getCalendarDate(env.CRON_TZ);
   let rateDate: string | undefined;
   let failureReason: string | undefined;
 

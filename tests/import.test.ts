@@ -4,8 +4,10 @@ import { describe, test } from "node:test";
 import {
   ensureReassignmentsWithinLimit,
   findUserByCode,
+  getCalendarDate,
   getImportLeaseBusyUntil,
   indexUsersByCode,
+  isLaterShipmentWithSameCode,
   type UserReassignment,
 } from "../src/utils";
 
@@ -114,5 +116,48 @@ describe("getImportLeaseBusyUntil", () => {
     assert.equal(getImportLeaseBusyUntil(lease(undefined, undefined), "me", now), undefined);
     assert.equal(getImportLeaseBusyUntil(lease("other", "soon"), "me", now), undefined);
     assert.equal(getImportLeaseBusyUntil(lease("other", Date.parse("2026-12-10T09:10:00.000Z")), "me", now), undefined);
+  });
+});
+
+describe("isLaterShipmentWithSameCode", () => {
+  const day = (date: string) => `${date}T00:00:00.000Z`;
+
+  test("catches a new shipment in transit that reuses last year's code", () => {
+    assert.equal(isLaterShipmentWithSameCode("ZA-6161-1404-1", null, day("2026-05-07"), "2027-04-20"), true);
+  });
+
+  test("catches a new shipment that already has its own arrival date", () => {
+    assert.equal(isLaterShipmentWithSameCode("ZA-6161-1404-1", day("2027-05-10"), day("2026-05-07"), "2027-05-12"), true);
+  });
+
+  test("catches a reused code across the new year", () => {
+    assert.equal(isLaterShipmentWithSameCode("ZA-1-2812-1", null, day("2026-01-20"), "2027-01-05"), true);
+  });
+
+  test("keeps the same shipment with the arrival date from the sheet", () => {
+    assert.equal(isLaterShipmentWithSameCode("ZA-1-1404-1", day("2026-05-07"), day("2026-05-07"), "2026-12-18"), false);
+    assert.equal(isLaterShipmentWithSameCode("ZA-1-2812-1", day("2027-01-20"), day("2027-01-20"), "2027-02-01"), false);
+  });
+
+  test("keeps the same shipment marked as arrived in the admin panel", () => {
+    assert.equal(isLaterShipmentWithSameCode("ZA-1-0112-1", null, day("2026-12-15"), "2026-12-18"), false);
+  });
+
+  test("keeps a shipment whose code date is a day after its arrival", () => {
+    assert.equal(isLaterShipmentWithSameCode("ZA-1-1904-1", day("2026-04-18"), day("2026-04-18"), "2026-12-18"), false);
+  });
+
+  test("cannot tell without an arrival date or a valid code date", () => {
+    assert.equal(isLaterShipmentWithSameCode("ZA-1-1404-1", null, null, "2027-04-20"), false);
+    assert.equal(isLaterShipmentWithSameCode("ZA-6161-0000-1712-1", null, day("2025-01-10"), "2026-12-18"), false);
+    assert.equal(isLaterShipmentWithSameCode("ZA-1-3102-1", null, day("2025-01-10"), "2026-12-18"), false);
+    assert.equal(isLaterShipmentWithSameCode("ZA-1-140-1", null, day("2025-01-10"), "2026-12-18"), false);
+  });
+});
+
+describe("getCalendarDate", () => {
+  test("takes the date in the given time zone, not in UTC", () => {
+    assert.equal(getCalendarDate("Europe/Moscow", new Date("2026-12-17T22:30:00.000Z")), "2026-12-18");
+    assert.equal(getCalendarDate("UTC", new Date("2026-12-17T22:30:00.000Z")), "2026-12-17");
   });
 });
