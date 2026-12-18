@@ -57,6 +57,48 @@ export const parseDate = (value: string) => {
   return isValid(parseISO(dateISO)) ? dateISO : null;
 };
 
+export const getCalendarDate = (timeZone: string, date = new Date()) => {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(date);
+};
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const CODE_DATE_PATTERN = /^(\d{2})(\d{2})$/;
+
+const toDayTime = (value: unknown) => {
+  if (typeof value !== "string") return undefined;
+
+  const time = Date.parse(`${value.slice(0, 10)}T00:00:00.000Z`);
+  return Number.isNaN(time) ? undefined : time;
+};
+
+export const isLaterShipmentWithSameCode = (
+  code: string,
+  arrivalDate: string | null | undefined,
+  existingArrivalDate: unknown,
+  today: string,
+) => {
+  const existingArrival = toDayTime(existingArrivalDate);
+  const anchor = toDayTime(arrivalDate ?? today);
+  const codeDate = CODE_DATE_PATTERN.exec(code.split("-")[2] ?? "");
+  if (existingArrival === undefined || anchor === undefined || !codeDate) return false;
+
+  const day = Number(codeDate[1]);
+  const month = Number(codeDate[2]) - 1;
+  const latestDeparture = anchor + DAY_MS;
+  const latestYear = new Date(latestDeparture).getUTCFullYear();
+  const year = Date.UTC(latestYear, month, day) > latestDeparture ? latestYear - 1 : latestYear;
+  const departure = new Date(Date.UTC(year, month, day));
+
+  if (departure.getUTCMonth() !== month || departure.getUTCDate() !== day) return false;
+
+  return departure.getTime() > existingArrival + DAY_MS;
+};
+
 type Hash = {
   [key: string]: Hash | unknown;
 };

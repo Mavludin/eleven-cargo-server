@@ -85,4 +85,5 @@ export type ImportStats = {
   pushNotificationsSent: number;
   duplicateOrderCodes: string[];
   duplicateUserCodes: string[];
+  codeCollisions: string[];
 };

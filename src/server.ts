@@ -58,7 +58,14 @@ export const buildServer = () => {
       const exportedCount = stats.created + stats.updated;
       const duplicateCount = stats.duplicateOrderCodes.length;
       const duplicateUserCount = stats.duplicateUserCodes.length;
-      if (exportedCount > 0 || duplicateCount > 0 || duplicateUserCount > 0 || stats.pushRecipients > 0) {
+      const collisionCount = stats.codeCollisions.length;
+      if (
+        exportedCount > 0 ||
+        duplicateCount > 0 ||
+        duplicateUserCount > 0 ||
+        collisionCount > 0 ||
+        stats.pushRecipients > 0
+      ) {
         await sendAlert({
           title: "Успешная выгрузка Google Sheet -> Firestore",
           description: [
@@ -73,6 +80,8 @@ export const buildServer = () => {
               `Номера накладных повторяются в таблице (${duplicateCount}), выгружен груз с более поздней датой прибытия:${formatCodes(stats.duplicateOrderCodes)}`,
             duplicateUserCount > 0 &&
               `Один код у нескольких клиентов (${duplicateUserCount}), их строки пропущены (${stats.skippedDuplicateUsers}) - исправьте коды в админке: ${formatCodes(stats.duplicateUserCodes)}`,
+            collisionCount > 0 &&
+              `Номер накладной уже занят прошлым грузом (${collisionCount}), строки не выгружены. Новому грузу допишите приписку к номеру, а если груз тот же - поправьте его дату прибытия в админке: ${formatCodes(stats.codeCollisions)}`,
           ]
             .filter(Boolean)
             .join("\n"),
