@@ -15,7 +15,6 @@ import { getCalendarDate } from "./utils";
 export const CNY_RATE_CRON_SCHEDULE = "0 9-21 * * *";
 
 const FETCH_TIMEOUT_MS = 15_000;
-const MISSING_RATE_ALERT_HOUR = 16;
 const MIN_RATE = 5;
 const MAX_RATE = 50;
 
@@ -25,12 +24,6 @@ export type CnyRateUpdateResult = {
 };
 
 const cnyRateDoc = () => db.collection("config").doc("cnyRate");
-
-const getMoscowHour = (date = new Date()) => {
-  return Number(
-    new Intl.DateTimeFormat("en-GB", { timeZone: env.CRON_TZ, hour: "2-digit", hourCycle: "h23" }).format(date),
-  );
-};
 
 const validateRate = (rate: CnyRate) => {
   if (!Number.isFinite(rate.rate) || rate.rate < MIN_RATE || rate.rate > MAX_RATE) {
@@ -93,17 +86,15 @@ export const updateCnyRate = async (
   return { status: "updated", rate: latest };
 };
 
-let lastMissingRateAlertDate: string | undefined;
+let lastFailureAlertDate: string | undefined;
 let lastRateChangeAlert: string | undefined;
 
 export const runScheduledCnyRateUpdate = async (log: FastifyBaseLogger) => {
   const today = getCalendarDate(env.CRON_TZ);
-  let rateDate: string | undefined;
   let failureReason: string | undefined;
 
   try {
     const result = await updateCnyRate();
-    rateDate = result.rate.rateDate;
     log.info({ result }, "CNY rate update completed");
   } catch (error) {
     failureReason = error instanceof Error ? error.message : "Unknown CNY rate error";
@@ -111,20 +102,16 @@ export const runScheduledCnyRateUpdate = async (log: FastifyBaseLogger) => {
 
     if (error instanceof RateChangeTooLargeError && failureReason !== lastRateChangeAlert) {
       lastRateChangeAlert = failureReason;
-      lastMissingRateAlertDate = today;
+      lastFailureAlertDate = today;
       await sendAlert({ title: "Курс юаня не записан: слишком большое изменение", description: failureReason });
     }
   }
 
-  const isAlertDue = getMoscowHour() >= MISSING_RATE_ALERT_HOUR && rateDate !== today;
-  if (!isAlertDue || lastMissingRateAlertDate === today) return;
+  if (failureReason === undefined || lastFailureAlertDate === today) return;
 
-  lastMissingRateAlertDate = today;
+  lastFailureAlertDate = today;
   await sendAlert({
-    title: "Курс юаня за сегодня не обновлён",
-    description: [
-      failureReason ? `Причина: ${failureReason}` : `Последний курс в ленте: ${rateDate ?? "нет"}`,
-      `Лента: ${env.CNY_RATE_SOURCE_URL ?? "не задана"}`,
-    ].join("\n"),
+    title: "Ошибка при обновлении курса юаня",
+    description: [`Причина: ${failureReason}`, `Лента: ${env.CNY_RATE_SOURCE_URL ?? "не задана"}`].join("\n"),
   });
 };
