@@ -83,6 +83,10 @@ const registerFailedAttempt = (code: string) => {
   failedAttemptsByCode.set(code, { count: 1, resetAt: Date.now() + ATTEMPTS_WINDOW_MS });
 };
 
+const findUsersByCode = (code: string) => {
+  return db.collection("users").where("code", "==", code).limit(2).get();
+};
+
 const verifyPassword = async (userId: string, password: string) => {
   return isPasswordMatchingHash(password, await getPasswordHash(userId));
 };
@@ -123,14 +127,18 @@ export const authRoutes = async (app: FastifyInstance) => {
       }
 
       const { code, password } = parsed.data;
+      const upperCaseCode = code.toUpperCase();
 
-      if (isCodeLocked(code)) {
+      if (isCodeLocked(upperCaseCode)) {
         return reply.code(429).send({ message: "Too many attempts" });
       }
 
-      registerFailedAttempt(code);
+      registerFailedAttempt(upperCaseCode);
 
-      const snapshot = await db.collection("users").where("code", "==", code).limit(2).get();
+      const exactMatch = await findUsersByCode(code);
+      const snapshot = exactMatch.empty && code !== upperCaseCode
+        ? await findUsersByCode(upperCaseCode)
+        : exactMatch;
 
       if (snapshot.size > 1) {
         request.log.error({ code }, "Several users share the same code");
@@ -144,7 +152,7 @@ export const authRoutes = async (app: FastifyInstance) => {
         return reply.code(401).send({ message: "Invalid credentials" });
       }
 
-      failedAttemptsByCode.delete(code);
+      failedAttemptsByCode.delete(upperCaseCode);
 
       const token = await admin.auth().createCustomToken(userDoc.id);
 
