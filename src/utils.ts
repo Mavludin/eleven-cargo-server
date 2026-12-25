@@ -9,7 +9,7 @@ import {
   type OrderItem,
 } from "./types";
 
-const DATE_PATTERN = /^(\d{1,2})([-/.,])(\d{1,2})\2(\d{1,4})$/;
+const DATE_PATTERN = /^(\d{1,2})([-/.,])(\d{1,2})\2(20\d{2})$/;
 const DOT_DECIMAL_PATTERN = /^(?:\d*|\d{1,3}(?:,\d{3})+)\.\d+$/;
 const NUMERIC_COLUMNS = new Set([
   "Вес",
@@ -51,10 +51,14 @@ export const parseDate = (value: string) => {
   if (!parts) return null;
 
   const [, day, , month, year] = parts;
-  if (Number(year) === 0) return null;
-
-  const dateISO = `${year.padStart(4, "0")}-${month.padStart(2, "0")}-${day.padStart(2, "0")}T00:00:00.000Z`;
+  const dateISO = `${year}-${month.padStart(2, "0")}-${day.padStart(2, "0")}T00:00:00.000Z`;
   return isValid(parseISO(dateISO)) ? dateISO : null;
+};
+
+export const hasUnrecognizedDate = (order: ImportOrderItem) => {
+  return [order["оплачено дата"], order["Дата прибытия мск\""]].some((value) => {
+    return /\d/.test(value) && parseDate(value) === null;
+  });
 };
 
 export const getCalendarDate = (timeZone: string, date = new Date()) => {

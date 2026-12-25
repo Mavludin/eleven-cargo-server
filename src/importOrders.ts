@@ -14,6 +14,7 @@ import {
   generateOrderInternals,
   generateOrderItem,
   getImportLeaseBusyUntil,
+  hasUnrecognizedDate,
   indexUsersByCode,
   isImportTableValid,
   isLaterShipmentWithSameCode,
@@ -330,6 +331,7 @@ const importOrders = async (
     duplicateOrderCodes: duplicateCodes,
     duplicateUserCodes: [],
     codeCollisions: [],
+    unrecognizedDates: [],
   };
 
   const today = getCalendarDate(env.CRON_TZ);
@@ -356,6 +358,8 @@ const importOrders = async (
       stats.skippedMissingUsers += 1;
       continue;
     }
+
+    if (hasUnrecognizedDate(item)) stats.unrecognizedDates.push(orderCode);
 
     const parsedOrder = parseObject(generateOrderItem(item)) as Partial<OrderItem>;
     const internals = parseObject(generateOrderInternals(item));

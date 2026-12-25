@@ -6,8 +6,11 @@ import {
   findUserByCode,
   getCalendarDate,
   getImportLeaseBusyUntil,
+  hasUnrecognizedDate,
   indexUsersByCode,
   isLaterShipmentWithSameCode,
+  parseDate,
+  toImportOrderItems,
   type UserReassignment,
 } from "../src/utils";
 
@@ -152,6 +155,48 @@ describe("isLaterShipmentWithSameCode", () => {
     assert.equal(isLaterShipmentWithSameCode("ZA-6161-0000-1712-1", null, day("2025-01-10"), "2026-12-18"), false);
     assert.equal(isLaterShipmentWithSameCode("ZA-1-3102-1", null, day("2025-01-10"), "2026-12-18"), false);
     assert.equal(isLaterShipmentWithSameCode("ZA-1-140-1", null, day("2025-01-10"), "2026-12-18"), false);
+  });
+});
+
+describe("parseDate", () => {
+  test("reads a sheet date with any of the used separators", () => {
+    for (const value of ["29.05.2026", "29-05-2026", "29/05/2026", "29,05,2026", " 29.5.2026 "]) {
+      assert.equal(parseDate(value), "2026-05-29T00:00:00.000Z", value);
+    }
+  });
+
+  test("rejects a mistyped year instead of storing a date from another century", () => {
+    for (const value of ["29.05.0226", "29.05.226", "29.05.26", "29.05.2", "29.05.1926", "29.05.20266", "29.05.0000"]) {
+      assert.equal(parseDate(value), null, value);
+    }
+  });
+
+  test("rejects a day that does not exist, a note and an empty cell", () => {
+    for (const value of ["31.02.2026", "29.13.2026", "ПОТЕРЯНО", ""]) {
+      assert.equal(parseDate(value), null, value);
+    }
+  });
+});
+
+describe("hasUnrecognizedDate", () => {
+  const row = (paymentDate: string, arrivalDate: string) => {
+    const [item] = toImportOrderItems([
+      ["Номер накладной", "оплачено дата", "Дата прибытия мск\""],
+      ["ZA-1-1404-1", paymentDate, arrivalDate],
+    ]);
+
+    return item;
+  };
+
+  test("reports a mistyped date in either column", () => {
+    assert.equal(hasUnrecognizedDate(row("29.05.0226", "20.05.2026")), true);
+    assert.equal(hasUnrecognizedDate(row("", "20.05")), true);
+  });
+
+  test("ignores valid dates, empty cells and notes", () => {
+    assert.equal(hasUnrecognizedDate(row("29.05.2026", "20.05.2026")), false);
+    assert.equal(hasUnrecognizedDate(row("", " ")), false);
+    assert.equal(hasUnrecognizedDate(row("забыли на складе", "ПОТЕРЯНО")), false);
   });
 });
 

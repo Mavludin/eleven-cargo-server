@@ -86,4 +86,5 @@ export type ImportStats = {
   duplicateOrderCodes: string[];
   duplicateUserCodes: string[];
   codeCollisions: string[];
+  unrecognizedDates: string[];
 };

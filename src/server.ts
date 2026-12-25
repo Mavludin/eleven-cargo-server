@@ -59,11 +59,13 @@ export const buildServer = () => {
       const duplicateCount = stats.duplicateOrderCodes.length;
       const duplicateUserCount = stats.duplicateUserCodes.length;
       const collisionCount = stats.codeCollisions.length;
+      const unrecognizedDateCount = stats.unrecognizedDates.length;
       if (
         exportedCount > 0 ||
         duplicateCount > 0 ||
         duplicateUserCount > 0 ||
         collisionCount > 0 ||
+        unrecognizedDateCount > 0 ||
         stats.pushRecipients > 0
       ) {
         await sendAlert({
@@ -82,6 +84,8 @@ export const buildServer = () => {
               `Один код у нескольких клиентов (${duplicateUserCount}), их строки пропущены (${stats.skippedDuplicateUsers}) - исправьте коды в админке: ${formatCodes(stats.duplicateUserCodes)}`,
             collisionCount > 0 &&
               `Номер накладной уже занят прошлым грузом (${collisionCount}), строки не выгружены. Новому грузу допишите приписку к номеру, а если груз тот же - поправьте его дату прибытия в админке: ${formatCodes(stats.codeCollisions)}`,
+            unrecognizedDateCount > 0 &&
+              `Дата оплаты или прибытия не распознана (${unrecognizedDateCount}) и не выгружена - исправьте в таблице на ДД.ММ.ГГГГ: ${formatCodes(stats.unrecognizedDates)}`,
           ]
             .filter(Boolean)
             .join("\n"),
