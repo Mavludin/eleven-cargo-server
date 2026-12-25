@@ -1,3 +1,6 @@
+import { setTimeout as delay } from "node:timers/promises";
+
+const POST_MARKER = 'data-post="';
 const POST_ID_PATTERN = /^([\w]+)\/(\d+)"/;
 const MESSAGE_TEXT_PATTERN = /<div class="tgme_widget_message_text[^"]*\bjs-message_text\b[^"]*"[^>]*>([\s\S]*?)<\/div>/;
 const RATE_DATE_PATTERN = /(\d{2})\.(\d{2})\.(\d{4})/;
@@ -10,6 +13,9 @@ const HTML_ENTITIES: Record<string, string> = {
   apos: "'",
   nbsp: " ",
 };
+
+const FEED_RETRY_DELAYS_MS = [5_000, 10_000, 20_000];
+const MAX_FEED_EXCERPT_LENGTH = 300;
 
 export const DEFAULT_MAX_RATE_CHANGE_PERCENT = 10;
 
@@ -75,7 +81,7 @@ const isNewerPost = (post: CnyRatePost, other: CnyRatePost) => {
 
 export const findLatestCnyRate = (html: string, today: string): CnyRate | undefined => {
   const latest = html
-    .split('data-post="')
+    .split(POST_MARKER)
     .slice(1)
     .map(parsePost)
     .reduce<CnyRatePost | undefined>((newest, post) => {
@@ -86,6 +92,27 @@ export const findLatestCnyRate = (html: string, today: string): CnyRate | undefi
   if (!latest) return undefined;
 
   return { rate: latest.rate, rateDate: latest.rateDate, postUrl: latest.postUrl };
+};
+
+const describeFeedWithoutPosts = (html: string) => {
+  const visibleHtml = html.replace(/<(style|script)\b[\s\S]*?<\/\1>/gi, " ").replace(/<[^>]+>/g, " ");
+  const visibleText = decodeHtmlEntities(visibleHtml).replace(/\s+/g, " ").trim();
+  const excerpt = Array.from(visibleText).slice(0, MAX_FEED_EXCERPT_LENGTH).join("");
+
+  return `Лента канала не открылась: в ответе нет ни одного поста. Ответ: ${excerpt || "пустой"}`;
+};
+
+export const loadFeedWithPosts = async (fetchHtml: () => Promise<string>, retryDelaysMs = FEED_RETRY_DELAYS_MS) => {
+  let html = await fetchHtml();
+
+  for (const retryDelayMs of retryDelaysMs) {
+    if (html.includes(POST_MARKER)) return html;
+    await delay(retryDelayMs);
+    html = await fetchHtml();
+  }
+
+  if (!html.includes(POST_MARKER)) throw new Error(describeFeedWithoutPosts(html));
+  return html;
 };
 
 export class RateChangeTooLargeError extends Error {}
