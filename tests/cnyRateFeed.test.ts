@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
-import { ensureRateChangeWithinLimit, findLatestCnyRate, RateChangeTooLargeError } from "../src/cnyRateFeed";
+import {
+  ensureRateChangeWithinLimit,
+  findLatestCnyRate,
+  loadFeedWithPosts,
+  RateChangeTooLargeError,
+} from "../src/cnyRateFeed";
 
 const TODAY = "2026-12-09";
 
@@ -80,6 +85,67 @@ describe("findLatestCnyRate", () => {
     const html = feed(post(2244, channelRateText("09.12.2026", "13.70")), post(2245, channelRateText("10.12.2026", "13.75")));
 
     assert.equal(findLatestCnyRate(html, TODAY)?.postUrl, "https://t.me/elvnpay/2244");
+  });
+});
+
+describe("loadFeedWithPosts", () => {
+  const feedHtml = feed(post(2244, channelRateText("09.12.2026", "13.70")));
+  const errorPage = `<html><head><title>Error</title><style>body { margin: 0 }</style><script>var id = 1;</script></head><body><div>Exception: Request failed for https://t.me returned code 502 &amp; stopped</div></body></html>`;
+  const noDelays = [0, 0, 0];
+
+  const respondWith = (...pages: string[]) => {
+    const requests = { count: 0 };
+    const fetchHtml = async () => pages[Math.min(requests.count++, pages.length - 1)];
+    return { requests, fetchHtml };
+  };
+
+  test("does not repeat the request when the feed has posts", async () => {
+    const { requests, fetchHtml } = respondWith(feedHtml);
+
+    assert.equal(await loadFeedWithPosts(fetchHtml, noDelays), feedHtml);
+    assert.equal(requests.count, 1);
+  });
+
+  test("repeats the request while the response has no posts", async () => {
+    const { requests, fetchHtml } = respondWith(errorPage, "", feedHtml);
+
+    assert.equal(await loadFeedWithPosts(fetchHtml, noDelays), feedHtml);
+    assert.equal(requests.count, 3);
+  });
+
+  test("accepts the feed from the last repeated request", async () => {
+    const { requests, fetchHtml } = respondWith(errorPage, errorPage, errorPage, feedHtml);
+
+    assert.equal(await loadFeedWithPosts(fetchHtml, noDelays), feedHtml);
+    assert.equal(requests.count, 4);
+  });
+
+  test("gives up after the last repeat and quotes the visible text of the response", async () => {
+    const { requests, fetchHtml } = respondWith(errorPage);
+
+    await assert.rejects(loadFeedWithPosts(fetchHtml, noDelays), {
+      message:
+        "Лента канала не открылась: в ответе нет ни одного поста. Ответ: Error Exception: Request failed for https://t.me returned code 502 & stopped",
+    });
+    assert.equal(requests.count, 4);
+  });
+
+  test("names an empty response", async () => {
+    await assert.rejects(loadFeedWithPosts(respondWith("").fetchHtml, []), { message: /Ответ: пустой$/ });
+  });
+
+  test("does not cut an emoji in half when shortening the response", async () => {
+    const { fetchHtml } = respondWith(`${"a".repeat(299)}🔐 Telegram`);
+
+    await assert.rejects(loadFeedWithPosts(fetchHtml, []), { message: /Ответ: a{299}🔐$/ });
+  });
+
+  test("returns a feed whose posts have no rate, without repeating the request", async () => {
+    const feedWithoutRate = feed(post(2243, pinnedNotice));
+    const { requests, fetchHtml } = respondWith(feedWithoutRate);
+
+    assert.equal(await loadFeedWithPosts(fetchHtml, noDelays), feedWithoutRate);
+    assert.equal(requests.count, 1);
   });
 });
 

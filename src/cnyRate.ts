@@ -5,6 +5,7 @@ import {
   DEFAULT_MAX_RATE_CHANGE_PERCENT,
   ensureRateChangeWithinLimit,
   findLatestCnyRate,
+  loadFeedWithPosts,
   RateChangeTooLargeError,
   type CnyRate,
 } from "./cnyRateFeed";
@@ -64,11 +65,13 @@ const isSameRate = (a: CnyRate, b: CnyRate) => {
 export const updateCnyRate = async (
   maxRateChangePercent = DEFAULT_MAX_RATE_CHANGE_PERCENT,
 ): Promise<CnyRateUpdateResult> => {
-  if (!env.CNY_RATE_SOURCE_URL) {
+  const sourceUrl = env.CNY_RATE_SOURCE_URL;
+  if (!sourceUrl) {
     throw new Error("Не задан адрес ленты канала (CNY_RATE_SOURCE_URL)");
   }
 
-  const latest = findLatestCnyRate(await fetchChannelHtml(env.CNY_RATE_SOURCE_URL), getCalendarDate(env.CRON_TZ));
+  const html = await loadFeedWithPosts(() => fetchChannelHtml(sourceUrl));
+  const latest = findLatestCnyRate(html, getCalendarDate(env.CRON_TZ));
   if (!latest) {
     throw new Error("В ленте канала не найден пост с датой и курсом «от 1 000 ¥»");
   }
