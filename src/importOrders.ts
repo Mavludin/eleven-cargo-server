@@ -13,12 +13,12 @@ import {
   getMissingRequiredColumns,
   generateOrderInternals,
   generateOrderItem,
+  getArrivalTime,
   getImportLeaseBusyUntil,
   hasUnrecognizedDate,
   indexUsersByCode,
   isImportTableValid,
   isLaterShipmentWithSameCode,
-  parseDate,
   parseObject,
   toImportOrderItems,
   type UserReassignment,
@@ -110,11 +110,6 @@ const isPatchApplied = (
 
     return isSameValue(value, current);
   });
-};
-
-const getArrivalTime = (item: ImportOrderItem) => {
-  const arrivalDate = parseDate(item["Дата прибытия мск\""]);
-  return arrivalDate ? Date.parse(arrivalDate) : Number.POSITIVE_INFINITY;
 };
 
 const keepNewestRowPerOrderCode = (items: ImportOrderItem[]) => {
