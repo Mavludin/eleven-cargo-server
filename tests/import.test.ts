@@ -4,6 +4,7 @@ import { describe, test } from "node:test";
 import {
   ensureReassignmentsWithinLimit,
   findUserByCode,
+  getArrivalTime,
   getCalendarDate,
   getImportLeaseBusyUntil,
   hasUnrecognizedDate,
@@ -178,16 +179,16 @@ describe("parseDate", () => {
   });
 });
 
+const row = (paymentDate: string, arrivalDate: string) => {
+  const [item] = toImportOrderItems([
+    ["Номер накладной", "оплачено дата", "Дата прибытия мск\""],
+    ["ZA-1-1404-1", paymentDate, arrivalDate],
+  ]);
+
+  return item;
+};
+
 describe("hasUnrecognizedDate", () => {
-  const row = (paymentDate: string, arrivalDate: string) => {
-    const [item] = toImportOrderItems([
-      ["Номер накладной", "оплачено дата", "Дата прибытия мск\""],
-      ["ZA-1-1404-1", paymentDate, arrivalDate],
-    ]);
-
-    return item;
-  };
-
   test("reports a mistyped date in either column", () => {
     assert.equal(hasUnrecognizedDate(row("29.05.0226", "20.05.2026")), true);
     assert.equal(hasUnrecognizedDate(row("", "20.05")), true);
@@ -197,6 +198,19 @@ describe("hasUnrecognizedDate", () => {
     assert.equal(hasUnrecognizedDate(row("29.05.2026", "20.05.2026")), false);
     assert.equal(hasUnrecognizedDate(row("", " ")), false);
     assert.equal(hasUnrecognizedDate(row("забыли на складе", "ПОТЕРЯНО")), false);
+  });
+});
+
+describe("getArrivalTime", () => {
+  const arrived = getArrivalTime(row("", "12.11.2026"));
+
+  test("treats a row without an arrival date as the newest", () => {
+    assert.ok(getArrivalTime(row("", "")) > arrived);
+    assert.ok(getArrivalTime(row("", "ПОТЕРЯНО")) > arrived);
+  });
+
+  test("does not let a mistyped arrival date win over a valid one", () => {
+    assert.ok(getArrivalTime(row("", "12.03.0226")) < arrived);
   });
 });
 

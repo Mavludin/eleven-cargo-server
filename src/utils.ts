@@ -55,10 +55,20 @@ export const parseDate = (value: string) => {
   return isValid(parseISO(dateISO)) ? dateISO : null;
 };
 
+const isUnrecognizedDate = (value: string) => {
+  return /\d/.test(value) && parseDate(value) === null;
+};
+
 export const hasUnrecognizedDate = (order: ImportOrderItem) => {
-  return [order["оплачено дата"], order["Дата прибытия мск\""]].some((value) => {
-    return /\d/.test(value) && parseDate(value) === null;
-  });
+  return isUnrecognizedDate(order["оплачено дата"]) || isUnrecognizedDate(order["Дата прибытия мск\""]);
+};
+
+export const getArrivalTime = (order: ImportOrderItem) => {
+  const value = order["Дата прибытия мск\""];
+  const arrivalDate = parseDate(value);
+  if (arrivalDate) return Date.parse(arrivalDate);
+
+  return isUnrecognizedDate(value) ? Number.NEGATIVE_INFINITY : Number.POSITIVE_INFINITY;
 };
 
 export const getCalendarDate = (timeZone: string, date = new Date()) => {
